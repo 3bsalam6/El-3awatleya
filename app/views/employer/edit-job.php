@@ -94,26 +94,26 @@
 
                     <!-- Job Description -->
                     <div class="form-group">
-                        <label for="editJobDesc" style="font-weight: 600;">الوصف الوظيفي *</label>
+                        <label for="editJobDesc" style="font-weight: 600;">الوصف الوظيفي (المهام والمسؤوليات) *</label>
                         <textarea 
                             id="editJobDesc" 
                             name="description" 
                             class="form-control form-textarea" 
                             rows="5"
-                            placeholder="اوصف الوظيفة والمهام والمسؤوليات بالتفصيل..."
+                            placeholder="اكتب وصفاً تفصيلياً لمهام الوظيفة، طبيعة العمل اليومية، والفريق الذي سيعمل معه المرشح (يُفضّل ألا يقل عن 150 حرفاً)..."
                             required
                         ><?= htmlspecialchars($job['Description']) ?></textarea>
                     </div>
 
                     <!-- Requirements -->
                     <div class="form-group">
-                        <label for="editJobReqs" style="font-weight: 600;">المتطلبات والشروط</label>
+                        <label for="editJobReqs" style="font-weight: 600;">المتطلبات والشروط المنطقية</label>
                         <textarea 
                             id="editJobReqs" 
                             name="requirements" 
                             class="form-control form-textarea" 
-                            rows="4"
-                            placeholder="شروط التقدم للوظيفة (اكتب كل شرط في سطر منفصل)..."
+                            rows="5"
+                            placeholder="- سنين الخبرة المطلوبة&#10;- الأدوات والتقنيات الأساسية&#10;- المؤهل الدراسي والمهارات الشخصية..."
                         ><?= htmlspecialchars($job['Requirements'] ?? '') ?></textarea>
                     </div>
 

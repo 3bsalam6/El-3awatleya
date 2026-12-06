@@ -101,6 +101,9 @@
                                 <?php if (!empty($job['City'])): ?>
                                     <span class="tag tag-location"><?= htmlspecialchars($job['City']) ?></span>
                                 <?php endif; ?>
+                                <?php if (($job['MLFraudPrediction'] ?? '') === 'Genuine'): ?>
+                                    <span class="tag" style="background: rgba(16, 185, 129, 0.14); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.35);">🛡️ موثقة بالـ AI</span>
+                                <?php endif; ?>
                             </div>
                             <p class="job-desc"><?= htmlspecialchars(mb_substr($job['Description'], 0, 150)) ?><?= mb_strlen($job['Description']) > 150 ? '...' : '' ?></p>
                             <?php if (!empty($job['Skills'])): ?>

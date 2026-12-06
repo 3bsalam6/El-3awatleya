@@ -101,6 +101,70 @@
 
             <div class="dashboard-grid">
 
+                <!-- Candidate Market Segmentation AI Analytics -->
+                <div class="card card-full">
+                    <div class="card-header-row" style="flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h2 class="card-title">🎯 تحليل وتقسيم سوق العمل بالـ AI (Candidate Market Segmentation)</h2>
+                            <p class="card-desc" style="margin-bottom: 0;">نموذج التعلم غير الموجه (TF-IDF + SVD + K-Means) لتصنيف الباحثين عن عمل عبر 10 قطاعات سوقية</p>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm" id="segmentAllCandidatesBtn" onclick="segmentAllCandidatesML(this)">
+                            🤖 تصنيف جميع المرشحين الآن
+                        </button>
+                    </div>
+
+                    <div style="margin-top: 16px;">
+                        <?php if (!empty($segmentCounts)): ?>
+                            <div style="margin-bottom: 12px; font-size: 0.85rem; color: var(--text-muted);">
+                                إجمالي المرشحين المصنفين على المنصة: <strong style="color: var(--accent);"><?= $segmentedTotal ?></strong>
+                            </div>
+                            <div style="display: grid; gap: 10px;">
+                                <?php foreach ($segmentCounts as $sc): ?>
+                                    <?php
+                                        $cnt = (int)($sc['CandidateCount'] ?? 0);
+                                        $pct = $segmentedTotal > 0 ? round(($cnt / $segmentedTotal) * 100, 1) : 0;
+                                        $arLabel = MLService::getSegmentArabicLabel($sc['MLSegmentName'] ?? '', $sc['MLSegmentID'] ?? null);
+                                    ?>
+                                    <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;">
+                                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;">
+                                            <div>
+                                                <strong><?= htmlspecialchars($arLabel) ?></strong>
+                                                <small class="text-muted" style="margin-right: 6px;">(<?= htmlspecialchars($sc['MLSegmentName'] ?? '') ?>)</small>
+                                            </div>
+                                            <span class="badge" style="background: rgba(196, 113, 43, 0.16); color: #c4712b; padding: 2px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 700;">
+                                                <?= $cnt ?> مرشح (<?= $pct ?>%)
+                                            </span>
+                                        </div>
+                                        <div style="width: 100%; height: 7px; background: rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden;">
+                                            <div style="width: <?= $pct ?>%; height: 100%; background: linear-gradient(90deg, #c4712b, #eab308); border-radius: 6px;"></div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <div style="padding: 18px; border-radius: 8px; background: rgba(234, 179, 8, 0.08); border: 1px dashed rgba(234, 179, 8, 0.35); text-align: center;">
+                                <p style="margin: 0 0 8px 0; font-size: 0.9rem;">لم يتم تصنيف المرشحين المسجلين بعد. اضغط على الزر أعلاه لتصنيفهم فوراً باستخدام نموذج K-Means.</p>
+                            </div>
+                        <?php endif; ?>
+
+                        <?php if (!empty($clusterProfiles)): ?>
+                            <details style="margin-top: 14px;">
+                                <summary style="cursor: pointer; font-size: 0.85rem; color: var(--accent); font-weight: 600;">
+                                    📌 عرض توزيع القطاعات المرجعي من بيانات التدريب (10 Clusters)
+                                </summary>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 10px;">
+                                    <?php foreach ($clusterProfiles as $cp): ?>
+                                        <div style="padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); font-size: 0.78rem;">
+                                            <strong style="color: var(--accent);">#<?= htmlspecialchars($cp['cluster_id'] ?? '') ?> <?= htmlspecialchars($cp['cluster_name_ar'] ?? $cp['cluster_name'] ?? '') ?></strong>
+                                            <div class="text-muted" style="font-size: 0.72rem;"><?= htmlspecialchars($cp['cluster_name'] ?? '') ?> · <?= htmlspecialchars($cp['percentage'] ?? '0') ?>%</div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </details>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
                 <!-- Activity Log (Monitor Activity) -->
                 <div class="card card-full">
                     <div class="card-header-row">
@@ -172,12 +236,14 @@
                             <span class="health-status good">🟢 متصل</span>
                         </div>
                         <div class="health-item">
-                            <span class="health-label">التقييمات اليوم</span>
-                            <span class="health-status">14</span>
+                            <span class="health-label">خدمة الـ AI (ML Engine)</span>
+                            <span class="health-status <?= !empty($mlApiOnline) ? 'good' : '' ?>">
+                                <?= !empty($mlApiOnline) ? '🟢 FastAPI متصل (Port 5000)' : '🟡 CLI Fallback جاهز' ?>
+                            </span>
                         </div>
                         <div class="health-item">
-                            <span class="health-label">وقت التشغيل</span>
-                            <span class="health-status">99.9%</span>
+                            <span class="health-label">المرشحون المصنفون</span>
+                            <span class="health-status"><?= $segmentedTotal ?? 0 ?></span>
                         </div>
                     </div>
                 </div>

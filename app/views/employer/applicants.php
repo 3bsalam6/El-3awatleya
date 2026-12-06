@@ -57,7 +57,7 @@
 
             <!-- Filters Bar -->
             <div class="filters-bar mb-3" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-                <div class="filter-group">
+                <div class="filter-group" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                     <div class="select-wrapper">
                         <select id="filterJob" class="form-select form-select-sm" onchange="var s = new URLSearchParams(window.location.search); if(this.value){ s.set('job_id', this.value); } else { s.delete('job_id'); } location.href = '/employer/applicants?' + s.toString();">
                             <option value="">كل الوظائف</option>
@@ -68,6 +68,22 @@
                                     </option>
                                 <?php endforeach; ?>
                             <?php endif; ?>
+                        </select>
+                    </div>
+                    <?php
+                    $uniqueSegments = [];
+                    foreach ($applications ?? [] as $appItem) {
+                        if (!empty($appItem['MLSegmentName']) && isset($appItem['MLSegmentID'])) {
+                            $uniqueSegments[(string)$appItem['MLSegmentID']] = MLService::getSegmentArabicLabel($appItem['MLSegmentName'], $appItem['MLSegmentID']);
+                        }
+                    }
+                    ?>
+                    <div class="select-wrapper">
+                        <select id="filterSegment" class="form-select form-select-sm" onchange="filterApplicantsBySegment()">
+                            <option value="">🎯 كل تصنيفات السوق (AI)</option>
+                            <?php foreach ($uniqueSegments as $segId => $segLabel): ?>
+                                <option value="<?= htmlspecialchars($segId) ?>">🎯 <?= htmlspecialchars($segLabel) ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
                 </div>
@@ -145,7 +161,7 @@
                     ];
                     ?>
                     <?php foreach ($applications as $a): ?>
-                        <div class="applicant-card" id="applicant-card-<?= $a['ApplicationID'] ?>" data-app-id="<?= $a['ApplicationID'] ?>" data-status="<?= htmlspecialchars($a['Status'] ?? 'pending') ?>">
+                        <div class="applicant-card" id="applicant-card-<?= $a['ApplicationID'] ?>" data-app-id="<?= $a['ApplicationID'] ?>" data-status="<?= htmlspecialchars($a['Status'] ?? 'pending') ?>" data-segment-id="<?= isset($a['MLSegmentID']) && $a['MLSegmentID'] !== null ? (int)$a['MLSegmentID'] : '' ?>">
                             <div class="applicant-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
                                 <div style="display: flex; align-items: center; gap: 12px;">
                                     <?php if (!in_array($a['Status'] ?? '', ['rejected', 'interview', 'accepted'])): ?>
@@ -166,6 +182,11 @@
                                             <p class="text-muted">
                                                 قدم على: <?= htmlspecialchars($a['JobTitle'] ?? ($job['Title'] ?? '')) ?> · <?= date('d/m/Y', strtotime($a['AppliedAt'])) ?>
                                             </p>
+                                            <?php if (!empty($a['MLSegmentName'])): ?>
+                                                <span class="badge" style="display: inline-block; margin-top: 4px; background: rgba(196, 113, 43, 0.14); color: #c4712b; border: 1px solid rgba(196, 113, 43, 0.35); padding: 2px 9px; border-radius: 12px; font-size: 0.76rem; font-weight: 700;" title="<?= htmlspecialchars($a['MLSegmentName']) ?>">
+                                                    🎯 تصنيف السوق (AI): <?= htmlspecialchars(MLService::getSegmentArabicLabel($a['MLSegmentName'], $a['MLSegmentID'] ?? null)) ?>
+                                                </span>
+                                            <?php endif; ?>
                                         </div>
                                     </div>
                                 </div>

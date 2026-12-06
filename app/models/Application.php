@@ -69,7 +69,8 @@ class Application
     {
         $stmt = $this->db->prepare("
             SELECT ja.*, u.FullName, u.Email, u.ProfilePicture, up.Phone, up.City,
-                   up.YearsOfExp, c.FileName AS CVFile,
+                   up.YearsOfExp, up.MLSegmentID, up.MLSegmentName, up.MLSegmentDesc,
+                   c.FileName AS CVFile,
                    iv.InterviewID, iv.InterviewDate, iv.Location AS InterviewLocation,
                    iv.LocationType AS InterviewLocationType, iv.MeetingLink,
                    iv.Notes AS InterviewNotes, iv.Status AS InterviewStatus
@@ -97,7 +98,8 @@ class Application
     {
         $stmt = $this->db->prepare("
             SELECT ja.*, j.Title AS JobTitle, u.FullName, u.Email, u.ProfilePicture,
-                   up.Phone, up.City, up.YearsOfExp, c.FileName AS CVFile,
+                   up.Phone, up.City, up.YearsOfExp, up.MLSegmentID, up.MLSegmentName, up.MLSegmentDesc,
+                   c.FileName AS CVFile,
                    iv.InterviewID, iv.InterviewDate, iv.Location AS InterviewLocation,
                    iv.LocationType AS InterviewLocationType, iv.MeetingLink,
                    iv.Notes AS InterviewNotes, iv.Status AS InterviewStatus

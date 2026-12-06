@@ -12,6 +12,7 @@ class AdminController
     {
         $this->userModel = new User();
         $this->jobModel = new Job();
+        MLService::ensureSchema();
     }
 
     /**
@@ -37,6 +38,30 @@ class AdminController
             ORDER BY al.CreatedAt DESC
         ");
         $recentActivities = $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+
+        // Live Candidate Market Segmentation analytics from DB
+        $segmentCounts = [];
+        $segmentedTotal = 0;
+        try {
+            $segStmt = $db->query("
+                SELECT up.MLSegmentID, up.MLSegmentName, COUNT(*) AS CandidateCount
+                FROM UserProfiles up
+                JOIN Users u ON up.UserID = u.UserID
+                WHERE u.Role = 'user' AND up.MLSegmentID IS NOT NULL
+                GROUP BY up.MLSegmentID, up.MLSegmentName
+                ORDER BY CandidateCount DESC
+            ");
+            if ($segStmt) {
+                $segmentCounts = $segStmt->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($segmentCounts as $sc) {
+                    $segmentedTotal += (int)$sc['CandidateCount'];
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        $mlApiOnline = MLService::healthCheck();
+        $clusterProfilesData = MLService::getClusterProfiles();
+        $clusterProfiles = $clusterProfilesData['profiles'] ?? [];
 
         require __DIR__ . '/../views/admin/dashboard.php';
     }
@@ -381,12 +406,43 @@ class AdminController
         $job['CompanyName'] = $employer['CompanyName'] ?? $employer['FullName'] ?? 'الشركة';
         $job['EmployerEmail'] = $employer['Email'] ?? '';
         $job['EmployerPhone'] = $employer['Phone'] ?? '';
+        $job['CompanyIndustry'] = $employer['Industry'] ?? 'غير محدد';
+        $job['CompanyWebsite'] = $employer['CompanyWebsite'] ?? '';
+        $job['CompanyDescription'] = $employer['Description'] ?? '';
 
-        $job['PostedAtFormatted'] = date('d/m/Y', strtotime($job['PostedAt']));
+        $db = Database::getInstance()->getConnection();
+        $cntStmt = $db->prepare("SELECT COUNT(*) FROM JobApplications WHERE JobID = ?");
+        $cntStmt->execute([$jobId]);
+        $job['ApplicationsCount'] = (int)$cntStmt->fetchColumn();
+
+        $currency = $job['SalaryCurrency'] ?? 'EGP';
+        if (!empty($job['SalaryMin']) && !empty($job['SalaryMax'])) {
+            $job['SalaryFormatted'] = number_format((float)$job['SalaryMin']) . ' - ' . number_format((float)$job['SalaryMax']) . ' ' . $currency;
+        } elseif (!empty($job['SalaryMin'])) {
+            $job['SalaryFormatted'] = 'من ' . number_format((float)$job['SalaryMin']) . ' ' . $currency;
+        } elseif (!empty($job['SalaryMax'])) {
+            $job['SalaryFormatted'] = 'حتى ' . number_format((float)$job['SalaryMax']) . ' ' . $currency;
+        } else {
+            $job['SalaryFormatted'] = 'غير محدد (تنافسي)';
+        }
+
+        $isRemovedAdmin = !empty($job['IsRemovedByAdmin']);
+        $isPendingReview = $isRemovedAdmin && (($job['AdminReviewStatus'] ?? '') === 'pending_review');
+        $isExpired = !empty($job['ExpiresAt']) && strtotime($job['ExpiresAt']) <= time();
+        $isPaused = empty($job['IsActive']) && !$isRemovedAdmin;
+        $job['IsCurrentlyActive'] = !empty($job['IsActive']) && !$isRemovedAdmin && !$isExpired;
+        if ($isPendingReview) $job['StatusLabel'] = '🔄 بانتظار المراجعة';
+        elseif ($isRemovedAdmin) $job['StatusLabel'] = '🚫 معطلة من الإدارة';
+        elseif ($isPaused) $job['StatusLabel'] = '⏸️ موقوفة (صاحب العمل)';
+        elseif ($isExpired) $job['StatusLabel'] = '⛔ منتهية الصلاحية';
+        else $job['StatusLabel'] = '🟢 نشطة ومتاحة';
+
+        $job['PostedAtFormatted'] = date('d/m/Y h:i A', strtotime($job['PostedAt']));
         $job['ExpiresAtFormatted'] = !empty($job['ExpiresAt']) ? date('d/m/Y h:i A', strtotime($job['ExpiresAt'])) : 'مفتوح';
         $job['ExpiresAtInput'] = !empty($job['ExpiresAt']) ? date('Y-m-d\TH:i', strtotime($job['ExpiresAt'])) : '';
         $job['ResubmittedAtFormatted'] = !empty($job['ResubmittedAt']) ? date('d/m/Y h:i A', strtotime($job['ResubmittedAt'])) : null;
         $job['UpdatedAtFormatted'] = !empty($job['UpdatedAt']) ? date('d/m/Y h:i A', strtotime($job['UpdatedAt'])) : null;
+        $job['MLFraudScannedAtFormatted'] = !empty($job['MLFraudScannedAt']) ? date('d/m/Y h:i A', strtotime($job['MLFraudScannedAt'])) : null;
 
         echo json_encode(['success' => true, 'job' => $job]);
     }
@@ -509,5 +565,107 @@ class AdminController
         ]);
 
         echo json_encode(['success' => true, 'message' => 'تم رفض طلب التعديل وإخطار المستخدم بنجاح']);
+    }
+
+    /**
+     * Scan a single job posting using Fake Job Detection ML model
+     */
+    public function scanJob()
+    {
+        Auth::requireRole('admin');
+        header('Content-Type: application/json');
+
+        $jobId = (int)($_POST['job_id'] ?? 0);
+        if (!$jobId) {
+            echo json_encode(['success' => false, 'message' => 'رقم الوظيفة غير محدد']);
+            return;
+        }
+
+        $res = MLService::scanAndSaveJob($jobId);
+        if (!empty($res['success'])) {
+            echo json_encode([
+                'success'     => true,
+                'prediction'  => $res['prediction'],
+                'is_fraud'    => !empty($res['is_fraudulent']),
+                'score'       => $res['decision_score'],
+                'threshold'   => $res['threshold'],
+                'risk_level'  => $res['risk_level'] ?? 'low',
+                'message'     => !empty($res['is_fraudulent'])
+                    ? '⚠️ تحذير: النموذج يصنف هذا الإعلان كوظيفة مشبوهة (Fraudulent)'
+                    : '🛡️ تم الفحص: الإعلان يبدو حقيقياً وآمناً (Genuine)',
+            ]);
+            return;
+        }
+
+        echo json_encode(['success' => false, 'message' => $res['error'] ?? 'تعذر تشغيل فحص الذكاء الاصطناعي']);
+    }
+
+    /**
+     * Batch scan all jobs on the platform using Fake Job Detection ML model
+     */
+    public function scanAllJobs()
+    {
+        Auth::requireRole('admin');
+        header('Content-Type: application/json');
+
+        $jobs = $this->jobModel->getAll();
+        $scanned = 0;
+        $fraudCount = 0;
+        $genuineCount = 0;
+
+        foreach ($jobs as $j) {
+            $res = MLService::scanAndSaveJob($j['JobID']);
+            if (!empty($res['success'])) {
+                $scanned++;
+                if (!empty($res['is_fraudulent'])) {
+                    $fraudCount++;
+                } else {
+                    $genuineCount++;
+                }
+            }
+        }
+
+        echo json_encode([
+            'success' => true,
+            'scanned' => $scanned,
+            'fraudulent' => $fraudCount,
+            'genuine' => $genuineCount,
+            'message' => "تم فحص {$scanned} وظيفة بنجاح: {$genuineCount} آمنة 🛡️ و {$fraudCount} مشبوهة ⚠️"
+        ]);
+    }
+
+    /**
+     * Batch segment all candidates using Candidate Market Segmentation ML model
+     */
+    public function segmentAllCandidates()
+    {
+        Auth::requireRole('admin');
+        header('Content-Type: application/json');
+
+        $db = Database::getInstance()->getConnection();
+        $stmt = $db->query("SELECT UserID FROM Users WHERE Role = 'user'");
+        $userIds = $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
+
+        $segmented = 0;
+        $skipped = 0;
+        foreach ($userIds as $uid) {
+            $res = MLService::segmentAndSaveCandidate((int)$uid);
+            if (!empty($res['success'])) {
+                $segmented++;
+            } else {
+                $skipped++;
+                if (!empty($res['insufficient_data'])) {
+                    MLService::clearCandidateSegment((int)$uid);
+                }
+            }
+        }
+
+        echo json_encode([
+            'success' => true,
+            'segmented' => $segmented,
+            'skipped' => $skipped,
+            'total' => count($userIds),
+            'message' => "تم تصنيف {$segmented} باحث عن عمل عبر K-Means 🎯" . ($skipped > 0 ? " (وتم تخطي {$skipped} لعدم وجود CV أو مهارات مسجلة بعد)" : "")
+        ]);
     }
 }

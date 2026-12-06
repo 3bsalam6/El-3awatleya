@@ -43,6 +43,7 @@ $router->post('/settings/password', [UserController::class, 'changePassword']);
 $router->post('/settings/otp', [UserController::class, 'toggleOTP']);
 $router->get('/evaluation', [EvaluationController::class, 'showResult']);
 $router->post('/evaluation', [EvaluationController::class, 'evaluate']);
+$router->post('/dashboard/segment', [UserController::class, 'refreshMarketSegment']);
 
 // ===========================
 // Employer Routes
@@ -78,6 +79,9 @@ $router->post('/admin/users/unban', [AdminController::class, 'unbanUser']);
 $router->get('/admin/jobs', [AdminController::class, 'jobs']);
 $router->get('/admin/jobs/details', [AdminController::class, 'getJobDetails']);
 $router->post('/admin/jobs/toggle', [AdminController::class, 'toggleJob']);
+$router->post('/admin/jobs/scan', [AdminController::class, 'scanJob']);
+$router->post('/admin/jobs/scan-all', [AdminController::class, 'scanAllJobs']);
+$router->post('/admin/candidates/segment-all', [AdminController::class, 'segmentAllCandidates']);
 $router->get('/admin/settings', [AdminController::class, 'settings']);
 $router->post('/admin/settings/profile', [AdminController::class, 'updateProfile']);
 $router->post('/admin/settings/email', [UserController::class, 'changeEmail']);

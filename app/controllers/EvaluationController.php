@@ -12,6 +12,7 @@ class EvaluationController
     {
         $this->db = Database::getInstance()->getConnection();
         $this->userModel = new User();
+        MLService::ensureSchema();
     }
 
     /**
@@ -35,6 +36,8 @@ class EvaluationController
 
         $skills = [];
         $courses = [];
+        $atsReport = Session::get('last_ats_report');
+        $evalMLMeta = Session::get('last_eval_ml_meta');
 
         if ($evaluation) {
             $evalId = $evaluation['EvaluationID'];
@@ -59,9 +62,55 @@ class EvaluationController
         Auth::requireRole('user');
         $userId = Auth::id();
 
-        $targetRole = trim($_POST['job_title'] ?? 'Full Stack Developer');
-        if (empty($targetRole)) {
-            $targetRole = 'Frontend Developer';
+        $targetSelection = trim($_POST['job_title'] ?? '');
+        $customJobTitle = trim($_POST['custom_job_title'] ?? '');
+
+        $targetRole = 'Full Stack Developer';
+        $jobDescription = '';
+        $jobRequirements = '';
+        $jobSkills = '';
+        $isCustomRole = true;
+
+        $roleSlugMap = [
+            'frontend'         => 'Frontend Developer',
+            'backend'          => 'Backend Developer',
+            'fullstack'        => 'Full Stack Developer',
+            'mobile'           => 'Mobile Developer',
+            'data_scientist'   => 'Data Scientist',
+            'data_analyst'     => 'Data Analyst',
+            'ml_engineer'      => 'Machine Learning Engineer',
+            'devops'           => 'DevOps Engineer',
+            'ui_ux'            => 'UI/UX Designer',
+            'cyber_security'   => 'Cybersecurity Analyst',
+            'qa'               => 'QA Software Tester',
+            'product_manager'  => 'Product Manager',
+            'graphic_designer' => 'Graphic Designer',
+        ];
+
+        if ($targetSelection === 'other') {
+            if (mb_strlen($customJobTitle) < 2) {
+                Session::flash('error', 'يرجى كتابة اسم الوظيفة المخصصة عند اختيار "أخرى".');
+                Session::redirect('/dashboard');
+                return;
+            }
+            $targetRole = $customJobTitle;
+            $isCustomRole = true;
+        } elseif (strpos($targetSelection, 'job:') === 0) {
+            $selectedJobId = (int)substr($targetSelection, 4);
+            $jobRow = $selectedJobId ? (new Job())->findById($selectedJobId) : null;
+            if ($jobRow) {
+                $targetRole = $jobRow['Title'];
+                $jobDescription = $jobRow['Description'] ?? '';
+                $jobRequirements = $jobRow['Requirements'] ?? '';
+                $jobSkills = $jobRow['Skills'] ?? '';
+                $isCustomRole = false;
+            }
+        } elseif (isset($roleSlugMap[$targetSelection])) {
+            $targetRole = $roleSlugMap[$targetSelection];
+            $isCustomRole = true;
+        } elseif (!empty($targetSelection)) {
+            $targetRole = $targetSelection;
+            $isCustomRole = true;
         }
 
         if (!isset($_FILES['cv']) || $_FILES['cv']['error'] !== UPLOAD_ERR_OK) {
@@ -93,7 +142,41 @@ class EvaluationController
             return;
         }
 
-        // Insert into CVs
+        // Mandatory ATS-Friendly & CV authenticity validation before accepting/storing
+        $requireAts = true;
+        $cvCheck = MLService::validateCV($destPath, $requireAts, $ext);
+        if (is_array($cvCheck) && isset($cvCheck['is_valid_cv']) && !$cvCheck['is_valid_cv']) {
+            @unlink($destPath);
+            Session::flash('error', $cvCheck['reason'] ?? 'تم رفض الملف: السيرة الذاتية غير صالحة أو لا تطابق شروط الـ ATS.');
+            if (!empty($cvCheck['checks'])) {
+                Session::flash('ats_failed_checks', $cvCheck['checks']);
+            }
+            Session::redirect('/dashboard');
+            return;
+        }
+        if (is_array($cvCheck) && !empty($cvCheck['success'])) {
+            Session::set('last_ats_report', $cvCheck);
+        }
+
+        // Run ML CV-to-Job Evaluator (Supervised Classifier + TF-IDF Match + Skill Gap + Dynamic Courses)
+        $mlEval = MLService::evaluateCVForJob([
+            'cv_file_path'     => $destPath,
+            'target_role'      => $targetRole,
+            'job_description'  => $jobDescription,
+            'job_requirements' => $jobRequirements,
+            'job_skills'       => $jobSkills,
+            'is_custom_role'   => $isCustomRole,
+            'require_ats'      => $requireAts,
+        ]);
+
+        if (empty($mlEval['success']) || (isset($mlEval['is_valid_cv']) && !$mlEval['is_valid_cv'])) {
+            @unlink($destPath);
+            Session::flash('error', $mlEval['reason'] ?? 'تعذر تقييم السيرة الذاتية، تأكد من صلاحية الملف.');
+            Session::redirect('/dashboard');
+            return;
+        }
+
+        // Insert into CVs only after validation & ML check succeed
         $cvStmt = $this->db->prepare("
             INSERT INTO CVs (UserID, FileName, FilePath, FileSize, FileType, IsActive, UploadedAt)
             VALUES (?, ?, ?, ?, ?, 1, GETDATE())
@@ -101,111 +184,63 @@ class EvaluationController
         $cvStmt->execute([$userId, $file['name'], $destPath, $file['size'], $ext]);
         $cvId = $this->db->lastInsertId();
 
-        // Skill matrix depending on target role
-        $roleProfiles = [
-            'frontend' => [
-                'name' => 'Frontend Developer',
-                'skills' => [
-                    ['HTML/CSS', 85, 'high'],
-                    ['JavaScript (ES6+)', 75, 'high'],
-                    ['React.js / Next.js', 65, 'mid'],
-                    ['Git & GitHub', 70, 'high'],
-                    ['TypeScript', 40, 'mid'],
-                    ['Unit Testing', 30, 'low'],
-                    ['Responsive Design', 80, 'high']
-                ],
-                'courses' => [
-                    ['كورس React.js المتقدم', 'Coursera', 'https://coursera.org', 'React.js', 'تعلم بناء تطبيقات ويب تفاعلية متقدمة بمكتبة React', 0],
-                    ['دورة TypeScript الشاملة', 'Udemy', 'https://udemy.com', 'TypeScript', 'فهم الأنواع وتطوير كود قوي مع React', 0],
-                    ['Testing JavaScript Applications', 'YouTube', 'https://youtube.com', 'Testing', 'أساسيات الاختبار واختبار المكونات', 1]
-                ]
-            ],
-            'backend' => [
-                'name' => 'Backend Developer',
-                'skills' => [
-                    ['PHP / Node.js', 80, 'high'],
-                    ['SQL & Databases', 75, 'high'],
-                    ['RESTful APIs', 70, 'high'],
-                    ['Git & Version Control', 70, 'high'],
-                    ['Docker & Containers', 45, 'mid'],
-                    ['System Architecture', 40, 'mid'],
-                    ['Testing & CI/CD', 35, 'low']
-                ],
-                'courses' => [
-                    ['تصميم وتطوير REST APIs المتطورة', 'Udemy', 'https://udemy.com', 'RESTful APIs', 'معايير الأمان والتصميم لقواعد البيانات وواجهات البرمجة', 0],
-                    ['أساسيات Docker للحاويات', 'Coursera', 'https://coursera.org', 'Docker', 'نشر وإدارة التطبيقات داخل حاويات معزولة', 0],
-                    ['قواعد بيانات SQL Server المتقدمة', 'YouTube', 'https://youtube.com', 'SQL', 'الاستعلامات المتقدمة وضبط الأداء والفهارس', 1]
-                ]
-            ],
-            'fullstack' => [
-                'name' => 'Full Stack Developer',
-                'skills' => [
-                    ['Frontend (HTML/CSS/JS)', 80, 'high'],
-                    ['Backend Development', 70, 'high'],
-                    ['Database Design', 65, 'mid'],
-                    ['Git & Deployment', 60, 'mid'],
-                    ['REST APIs', 70, 'high'],
-                    ['Security & Auth', 50, 'mid']
-                ],
-                'courses' => [
-                    ['Full Stack Web Development Bootcamp', 'Udemy', 'https://udemy.com', 'Fullstack', 'بناء مشروع كامل من الصفر للواجهة وقواعد البيانات', 0],
-                    ['Web Security & JWT Authentication', 'Coursera', 'https://coursera.org', 'Security', 'تأمين التطبيقات والتحقق من الهوية والصلاحيات', 1]
-                ]
-            ]
-        ];
-
-        $roleKey = strtolower($targetRole);
-        $profile = $roleProfiles[$roleKey] ?? $roleProfiles['frontend'];
-
-        // Calculate score
-        $totalSkillScore = array_sum(array_column($profile['skills'], 1));
-        $overallScore = round($totalSkillScore / count($profile['skills']));
-
-        $verdict = 'good';
-        $verdictArabic = 'مستواك جيد ومتقارب مع المتطلبات';
-        if ($overallScore >= 80) {
-            $verdict = 'excellent';
-            $verdictArabic = 'ممتاز! سيرتك الذاتية جاهزة للمنافسة بقوة';
-        } elseif ($overallScore < 50) {
-            $verdict = 'needs_work';
-            $verdictArabic = 'محتاج شغل إضافي وتطوير بعض المهارات';
-        }
-
-        $summary = "الـ CV بتاعك يمتلك نقاط قوة جيدة لوظيفة {$profile['name']}، ولكن توجد مهارات أساسية ننصح بالتركيز عليها لزيادة فرص قبولك.";
+        $resolvedRoleName = $mlEval['target_role'] ?? $targetRole;
+        $overallScore = (int)($mlEval['overall_score'] ?? 50);
+        $verdict = $mlEval['verdict'] ?? 'good';
+        $summary = $mlEval['summary'] ?? "تم تقييم السيرة الذاتية لوظيفة {$resolvedRoleName} بنسبة {$overallScore}%.";
+        $isLow = !empty($mlEval['is_low_score']) ? 1 : 0;
 
         // Insert Evaluation
         $evalStmt = $this->db->prepare("
             INSERT INTO Evaluations (UserID, CVID, TargetRole, OverallScore, Verdict, Summary, IsLowScore, EvaluatedAt)
             VALUES (?, ?, ?, ?, ?, ?, ?, GETDATE())
         ");
-        $isLow = $overallScore < 50 ? 1 : 0;
-        $evalStmt->execute([$userId, $cvId, $profile['name'], $overallScore, $verdict, $summary, $isLow]);
+        $evalStmt->execute([$userId, $cvId, $resolvedRoleName, $overallScore, $verdict, $summary, $isLow]);
         $evalId = $this->db->lastInsertId();
 
-        // Insert Evaluation Skills
+        // Insert Dynamic Evaluation Skills extracted against the CV
         $skStmt = $this->db->prepare("
             INSERT INTO EvaluationSkills (EvaluationID, SkillName, ScorePercent, Level)
             VALUES (?, ?, ?, ?)
         ");
-        foreach ($profile['skills'] as $sk) {
-            $skStmt->execute([$evalId, $sk[0], $sk[1], $sk[2]]);
+        foreach ($mlEval['skills'] ?? [] as $sk) {
+            $skStmt->execute([$evalId, $sk['name'], (int)$sk['score'], $sk['level']]);
         }
 
-        // Insert Recommended Courses
+        // Insert Dynamic Recommended Courses targeting weak/missing skills
         $crsStmt = $this->db->prepare("
             INSERT INTO RecommendedCourses (EvaluationID, CourseName, Provider, CourseURL, SkillTargeted, Description, IsFree)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         ");
-        foreach ($profile['courses'] as $crs) {
-            $crsStmt->execute([$evalId, $crs[0], $crs[1], $crs[2], $crs[3], $crs[4], $crs[5]]);
+        foreach ($mlEval['recommended_courses'] ?? [] as $crs) {
+            $crsStmt->execute([
+                $evalId,
+                $crs['course_name'],
+                $crs['provider'],
+                $crs['course_url'],
+                $crs['skill_targeted'],
+                $crs['description'],
+                !empty($crs['is_free']) ? 1 : 0,
+            ]);
         }
+
+        Session::set('last_eval_ml_meta', [
+            'crawler_info'        => $mlEval['crawler_info'] ?? null,
+            'matched_skills'      => $mlEval['matched_skills'] ?? [],
+            'missing_skills'      => $mlEval['missing_skills'] ?? [],
+            'cosine_similarity'   => $mlEval['cosine_similarity'] ?? null,
+            'predicted_cv_domain' => $mlEval['predicted_cv_domain'] ?? null,
+        ]);
+
+        // Run Candidate Market Segmentation ML model using uploaded CV + profile + evaluated skills
+        MLService::segmentAndSaveCandidate($userId, $destPath);
 
         // Log Activity
         $logStmt = $this->db->prepare("
             INSERT INTO ActivityLogs (UserID, Action, EntityType, EntityID, Details, CreatedAt)
             VALUES (?, 'evaluate_cv', 'Evaluation', ?, ?, GETDATE())
         ");
-        $logStmt->execute([$userId, $evalId, "قام بتقييم السيرة الذاتية لوظيفة {$profile['name']} بنتيجة {$overallScore}%"]);
+        $logStmt->execute([$userId, $evalId, "قام بتقييم السيرة الذاتية لوظيفة {$resolvedRoleName} بالـ AI بنتيجة {$overallScore}%"]);
 
         Session::redirect('/evaluation');
     }

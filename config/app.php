@@ -27,4 +27,8 @@ define('MAX_FILE_SIZE', 5 * 1024 * 1024); // 5MB
 define('ALLOWED_CV_TYPES', ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
 
 // FastAPI AI Service
-define('FASTAPI_URL', 'http://localhost:5000');
+define('FASTAPI_URL', 'http://127.0.0.1:5000');
+
+// Python Executable for ML Service & CLI Fallback
+$defaultPyPath = 'C:\\Users\\Ahmed Mohamed\\AppData\\Local\\Programs\\Python\\Python313\\python.exe';
+define('ML_PYTHON_BIN', file_exists($defaultPyPath) ? $defaultPyPath : 'python');

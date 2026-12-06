@@ -33,7 +33,7 @@
 
     <!-- Main -->
     <main class="main-content">
-        <div class="container">
+        <div class="container admin-users-container">
 
             <div class="page-header">
                 <h1 class="page-title">👥 إدارة المستخدمين وطلبات التسجيل</h1>
@@ -168,7 +168,7 @@
             </div>
 
             <!-- Users Table -->
-            <div class="card card-full">
+            <div class="card card-full admin-users-card">
                 <div class="admin-table-wrapper">
                     <table class="admin-table" id="usersTable">
                         <thead>
@@ -177,9 +177,10 @@
                                 <th>الاسم</th>
                                 <th>الإيميل</th>
                                 <th>الدور</th>
-                                <th>تاريخ التسجيل</th>
-                                <th>حالة الحساب</th>
-                                <th>إجراءات الإدارة</th>
+                                <th>تصنيف السوق</th>
+                                <th>التسجيل</th>
+                                <th>الحالة</th>
+                                <th>إجراءات</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -210,6 +211,17 @@
                                                 <span class="role-badge role-employer">صاحب عمل</span>
                                             <?php else: ?>
                                                 <span class="role-badge role-user">باحث عن عمل</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <?php if ($u['Role'] === 'user' && !empty($u['MLSegmentName'])): ?>
+                                                <span class="badge" style="background: rgba(196, 113, 43, 0.14); color: #c4712b; border: 1px solid rgba(196, 113, 43, 0.35); padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 600;" title="<?= htmlspecialchars($u['MLSegmentName']) ?>">
+                                                    🎯 <?= htmlspecialchars(MLService::getSegmentArabicLabel($u['MLSegmentName'], $u['MLSegmentID'] ?? null)) ?>
+                                                </span>
+                                            <?php elseif ($u['Role'] === 'user'): ?>
+                                                <span class="text-muted" style="font-size: 0.78rem;">غير مصنف بعد</span>
+                                            <?php else: ?>
+                                                <span class="text-muted" style="font-size: 0.78rem;">—</span>
                                             <?php endif; ?>
                                         </td>
                                         <td><?= date('d/m/Y', strtotime($u['CreatedAt'])) ?></td>
@@ -253,7 +265,7 @@
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="7" class="text-center" style="padding: 24px;">لا يوجد مستخدمين مسجلين حتى الآن</td>
+                                    <td colspan="8" class="text-center" style="padding: 24px;">لا يوجد مستخدمين مسجلين حتى الآن</td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>

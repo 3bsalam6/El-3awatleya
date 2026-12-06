@@ -41,9 +41,25 @@
     <main class="main-content">
         <div class="container" style="max-width: 800px;">
 
-            <div class="page-header">
-                <h1 class="page-title">نشر وظيفة جديدة</h1>
-                <p class="page-subtitle">ادخل تفاصيل الوظيفة وهتتنشر على المنصة</p>
+            <div class="page-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <div>
+                    <h1 class="page-title">نشر وظيفة جديدة</h1>
+                    <p class="page-subtitle">ادخل تفاصيل الوظيفة بوضوح وهتتنشر على المنصة بعد اجتياز الفحص الأمني التلقائي</p>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="fillSampleHealthyJob()" style="border-color: #10b981; color: #10b981; font-weight: 700;">
+                    ✨ ملء نموذج إعلان سليم جاهز
+                </button>
+            </div>
+
+            <!-- Healthy Job Posting Guide -->
+            <div class="card mb-3" style="background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.3); padding: 18px 22px;">
+                <h3 style="margin: 0 0 8px 0; font-size: 1rem; color: #10b981;">🛡️ دليل كتابة إعلان وظيفي سليم وموثوق (لتجنب الاشتباه التلقائي)</h3>
+                <ul style="margin: 0; padding-right: 20px; font-size: 0.86rem; line-height: 1.8; color: var(--text-secondary);">
+                    <li><strong>المسمى والوصف الوظيفي:</strong> اكتب مهام العمل اليومية، طبيعة المشروع، ونظام الدوام بوضوح (يُفضّل ألا يقل الوصف عن 150 حرفاً).</li>
+                    <li><strong>المتطلبات المنطقية:</strong> حدد سنين الخبرة، الأدوات والتقنيات المطلوبة، والمؤهل الدراسي إن وجد في نقاط مرتبة.</li>
+                    <li><strong>الشفافية المالية والمكانية:</strong> حدد نطاق الراتب، المدينة، والمهارات الأساسية — وتجنب الصيغ الإعلانية المبالغ فيها مثل "ربح مضمون بدون خبرة".</li>
+                    <li><strong>هوية الشركة:</strong> تأكد من إضافة نبذة عن الشركة ورفع الشعار في <a href="/employer/settings" style="color: var(--accent); text-decoration: underline;">إعدادات الشركة</a> لرفع موثوقية إعلاناتك.</li>
+                </ul>
             </div>
 
             <div class="card">
@@ -57,33 +73,33 @@
                             id="jobTitle" 
                             name="title" 
                             class="form-control" 
-                            placeholder="مثلاً: Frontend Developer"
+                            placeholder="مثلاً: Backend PHP & SQL Server Developer (Mid-Level)"
                             required
                         >
                     </div>
 
                     <!-- Job Description -->
                     <div class="form-group">
-                        <label for="jobDesc">وصف الوظيفة *</label>
+                        <label for="jobDesc">وصف الوظيفة (المهام والمسؤوليات بالتفصيل) *</label>
                         <textarea 
                             id="jobDesc" 
                             name="description" 
                             class="form-control form-textarea"
-                            placeholder="اكتب وصف تفصيلي للوظيفة..."
-                            rows="5"
+                            placeholder="مثال منطقي: نبحث عن مطور برمجيات للانضمام إلى فريق تطوير المنصات الرقمية بالشركة، للعمل على تصميم وبناء واجهات برمجة التطبيقات (REST APIs)، تحسين استعلامات قواعد البيانات، مراجعة الأكواد مع الفريق، والمشاركة في إطلاق التحديثات الدورية للمنتج."
+                            rows="6"
                             required
                         ></textarea>
                     </div>
 
                     <!-- Requirements -->
                     <div class="form-group">
-                        <label for="jobReqs">المتطلبات</label>
+                        <label for="jobReqs">المتطلبات والشروط (مؤهلات، خبرة، أدوات)</label>
                         <textarea 
                             id="jobReqs" 
                             name="requirements" 
                             class="form-control form-textarea"
-                            placeholder="اكتب كل متطلب في سطر..."
-                            rows="4"
+                            placeholder="- خبرة عملية من 2 إلى 4 سنوات في تطوير تطبيقات الويب بـ PHP&#10;- إتقان التعامل مع قواعد بيانات SQL Server أو MySQL وكتابة الاستعلامات المحسّنة&#10;- خبرة في Git و GitHub والعمل ضمن فريق Agile&#10;- درجة البكالوريوس في علوم الحاسب أو ما يعادلها&#10;- القدرة على كتابة كود نظيف وقابل للصيانة والاختبار"
+                            rows="5"
                         ></textarea>
                     </div>
 

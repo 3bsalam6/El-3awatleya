@@ -47,6 +47,37 @@
                 <p class="page-subtitle">ارفع الـ CV بتاعك وقولنا عاوز تشتغل إيه، وسيبنا نقيّمك</p>
             </div>
 
+            <?php
+                $flashError = Session::flash('error');
+                $flashSuccess = Session::flash('success');
+                $failedChecks = Session::flash('ats_failed_checks');
+            ?>
+            <?php if (!empty($flashError)): ?>
+                <div class="alert alert-danger mb-3" style="border-radius: 12px; padding: 16px 20px; background: rgba(239, 68, 68, 0.12); border: 1.5px solid rgba(239, 68, 68, 0.4);">
+                    <div style="display: flex; align-items: flex-start; gap: 12px;">
+                        <span style="font-size: 1.5rem;">🚫</span>
+                        <div style="flex: 1;">
+                            <strong style="color: #ef4444; display: block; font-size: 1rem;">تم رفض ملف السيرة الذاتية</strong>
+                            <p style="margin: 4px 0 0; font-size: 0.9rem; line-height: 1.6;"><?= htmlspecialchars($flashError) ?></p>
+                            <?php if (!empty($failedChecks) && is_array($failedChecks)): ?>
+                                <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;">
+                                    <?php foreach ($failedChecks as $chk): ?>
+                                        <span class="badge" style="padding: 3px 9px; border-radius: 6px; font-size: 0.78rem; background: <?= !empty($chk['passed']) ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.18)' ?>; color: <?= !empty($chk['passed']) ? '#10b981' : '#ef4444' ?>; border: 1px solid <?= !empty($chk['passed']) ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.4)' ?>;">
+                                            <?= !empty($chk['passed']) ? '✅' : '❌' ?> <?= htmlspecialchars($chk['label'] ?? '') ?>
+                                        </span>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            <?php endif; ?>
+            <?php if (!empty($flashSuccess)): ?>
+                <div class="alert alert-success mb-3" style="border-radius: 12px; padding: 14px 18px;">
+                    <span>✅</span> <?= htmlspecialchars($flashSuccess) ?>
+                </div>
+            <?php endif; ?>
+
             <!-- Stats Row -->
             <div class="stats-row">
                 <div class="stat-card">
@@ -87,6 +118,37 @@
                 </div>
             <?php endif; ?>
 
+            <!-- Candidate AI Market Segment Card -->
+            <div class="card mb-4" id="candidateSegmentCard" style="background: linear-gradient(135deg, rgba(196, 113, 43, 0.14), rgba(234, 179, 8, 0.05)); border: 1.5px solid rgba(196, 113, 43, 0.35); border-radius: 12px; padding: 18px 22px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                    <div style="display: flex; align-items: center; gap: 14px;">
+                        <span style="font-size: 2rem;">🎯</span>
+                        <div>
+                            <span class="badge" style="background: rgba(196, 113, 43, 0.2); color: #c4712b; padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; font-weight: 700;">
+                                تصنيفك في سوق العمل بالذكاء الاصطناعي (K-Means Segment)
+                            </span>
+                            <h3 id="candSegmentTitle" style="margin: 6px 0 3px 0; font-size: 1.1rem;">
+                                <?php if (!empty($user['MLSegmentName'])): ?>
+                                    <?= htmlspecialchars(MLService::getSegmentArabicLabel($user['MLSegmentName'], $user['MLSegmentID'] ?? null)) ?>
+                                    <small class="text-muted" style="font-size: 0.8rem; font-weight: 400;">(<?= htmlspecialchars($user['MLSegmentName']) ?>)</small>
+                                <?php else: ?>
+                                    لم يتم تحديد تصنيفك بعد — ارفع الـ CV أو حدّث ملفك الشخصي
+                                <?php endif; ?>
+                            </h3>
+                            <p id="candSegmentDesc" class="text-muted" style="margin: 0; font-size: 0.84rem;">
+                                <?= htmlspecialchars($user['MLSegmentDesc'] ?? 'يقوم نموذج K-Means بتحديد قطاعك التخصصي في سوق العمل بناءً على مهاراتك وسيرتك الذاتية.') ?>
+                                <?php if (!empty($user['MLSegmentSources'])): ?>
+                                    <br><span style="color: var(--accent); font-size: 0.78rem;">📌 مصدر التحليل: <?= htmlspecialchars(implode(' + ', $user['MLSegmentSources'])) ?></span>
+                                <?php endif; ?>
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" id="refreshSegmentBtn" onclick="refreshCandidateSegmentML(this)" style="border-color: #c4712b; color: #c4712b; font-weight: 700;">
+                        🔄 تحديث التصنيف بالـ AI
+                    </button>
+                </div>
+            </div>
+
             <!-- Upload + Job Title -->
             <div class="dashboard-grid">
                 
@@ -111,25 +173,50 @@
                         </div>
 
                         <div class="form-group mt-3">
-                            <label for="jobTitle">المسمى الوظيفي اللي عاوزه</label>
+                            <label for="jobTitle">المسمى الوظيفي أو الوظيفة المستهدفة</label>
                             <div class="select-wrapper">
                                 <select id="jobTitle" name="job_title" class="form-select" required>
                                     <option value="" disabled selected>اختار الوظيفة...</option>
-                                    <option value="frontend">Frontend Developer</option>
-                                    <option value="backend">Backend Developer</option>
-                                    <option value="fullstack">Full Stack Developer</option>
-                                    <option value="mobile">Mobile Developer</option>
-                                    <option value="data_scientist">Data Scientist</option>
-                                    <option value="data_analyst">Data Analyst</option>
-                                    <option value="ml_engineer">ML Engineer</option>
-                                    <option value="devops">DevOps Engineer</option>
-                                    <option value="ui_ux">UI/UX Designer</option>
-                                    <option value="cyber_security">Cybersecurity Analyst</option>
-                                    <option value="qa">QA Engineer</option>
-                                    <option value="product_manager">Product Manager</option>
-                                    <option value="graphic_designer">Graphic Designer</option>
+                                    <?php if (!empty($recentJobs)): ?>
+                                        <optgroup label="📋 وظائف حقيقية متاحة حالياً على المنصة">
+                                            <?php foreach ($recentJobs as $rj): ?>
+                                                <option value="job:<?= (int)$rj['JobID'] ?>">
+                                                    <?= htmlspecialchars($rj['Title']) ?> — <?= htmlspecialchars($rj['CompanyName'] ?? $rj['EmployerName'] ?? 'شركة') ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </optgroup>
+                                    <?php endif; ?>
+                                    <optgroup label="💼 مسميات وظيفية قياسية">
+                                        <option value="frontend">Frontend Developer</option>
+                                        <option value="backend">Backend Developer</option>
+                                        <option value="fullstack">Full Stack Developer</option>
+                                        <option value="mobile">Mobile Developer</option>
+                                        <option value="data_scientist">Data Scientist</option>
+                                        <option value="data_analyst">Data Analyst</option>
+                                        <option value="ml_engineer">ML Engineer</option>
+                                        <option value="devops">DevOps Engineer</option>
+                                        <option value="ui_ux">UI/UX Designer</option>
+                                        <option value="cyber_security">Cybersecurity Analyst</option>
+                                        <option value="qa">QA Engineer</option>
+                                        <option value="product_manager">Product Manager</option>
+                                        <option value="graphic_designer">Graphic Designer</option>
+                                    </optgroup>
+                                    <option value="other">🌐 أخرى (اكتب اسم الوظيفة للبحث التلقائي بالـ AI)</option>
                                 </select>
                             </div>
+                        </div>
+
+                        <div class="form-group mt-2" id="dashCustomJobGroup" style="display: none;">
+                            <label for="dashCustomJobInput">اكتب المسمى الوظيفي المطلوب *</label>
+                            <input type="text" id="dashCustomJobInput" name="custom_job_title" class="form-control" placeholder="مثلاً: Cloud Security Architect, Flutter Developer, HR Generalist...">
+                            <small class="text-muted">سيقوم الذكاء الاصطناعي بجمع متطلبات الوظيفة ومقارنتها بمحتوى سيرتك الذاتية.</small>
+                        </div>
+
+                        <div class="form-group mt-2" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 12px 14px;">
+                            <strong style="font-size: 0.9rem; color: #10b981; display: block;">🛡️ الفحص الإلزامي للصلاحية والتوافق مع أنظمة الـ ATS</strong>
+                            <small class="text-muted" style="display: block; margin-top: 3px; font-size: 0.8rem;">
+                                يشترط قبول السيرة الذاتية أن تكون ملفاً حقيقياً مقروءاً ومتوافقة بنسبة <strong>≥ 70%</strong> مع معايير الـ ATS (عناوين أقسام قياسية، بيانات تواصل كاملة، تواريخ واضحة، أرقام إنجازات، وبدون جداول أو صور معقدة).
+                            </small>
                         </div>
 
                         <button type="submit" class="btn btn-primary mt-2" id="analyzeBtn" disabled>
@@ -200,6 +287,16 @@
     <div class="loading-text">بنحلل الـ CV بتاعك... استنى شوية</div>
 </div>
 
-<script src="/public/js/app.js?v=<?= time() ?>"></script>
+<script src="/public/js/app.js?v=<?= filemtime(__DIR__ . '/../../../public/js/app.js') ?>"></script>
+<?php if (!empty($shouldAutoSegment)): ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var btn = document.getElementById('refreshSegmentBtn');
+    if (typeof refreshCandidateSegmentML === 'function') {
+        refreshCandidateSegmentML(btn);
+    }
+});
+</script>
+<?php endif; ?>
 </body>
 </html>

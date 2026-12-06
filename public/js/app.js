@@ -364,14 +364,25 @@ document.addEventListener('DOMContentLoaded', function () {
         var hasFile = cvFile && cvFile.files.length > 0;
         if (analyzeBtn) {
             var jobTitle = document.getElementById('jobTitle');
-            analyzeBtn.disabled = !(hasFile && jobTitle && jobTitle.value !== '');
+            var customInput = document.getElementById('dashCustomJobInput');
+            var isOther = jobTitle && jobTitle.value === 'other';
+            var hasJob = jobTitle && jobTitle.value !== '' && (!isOther || (customInput && customInput.value.trim().length >= 2));
+            analyzeBtn.disabled = !(hasFile && hasJob);
         }
         if (submitApplicationBtn) {
             var coverInput = document.getElementById('coverLetter');
             var hasCover = coverInput ? coverInput.value.trim().length > 0 : true;
             submitApplicationBtn.disabled = !(hasFile && hasCover);
         }
-        if (requestEnhBtn) requestEnhBtn.disabled = !hasFile;
+        if (requestEnhBtn) {
+            var enhForm = document.getElementById('enhancementForm');
+            var hasExistingCV = enhForm && enhForm.getAttribute('data-has-existing-cv') === '1';
+            var enhJob = document.getElementById('enhJobSelection');
+            var enhCustom = document.getElementById('enhCustomJobInput');
+            var enhIsOther = enhJob && enhJob.value === 'other';
+            var enhHasJob = enhJob && enhJob.value !== '' && (!enhIsOther || (enhCustom && enhCustom.value.trim().length >= 2));
+            requestEnhBtn.disabled = !((hasFile || hasExistingCV) && enhHasJob);
+        }
     }
 
     function formatSize(bytes) {
@@ -381,7 +392,45 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     var jobTitle = document.getElementById('jobTitle');
-    if (jobTitle) jobTitle.addEventListener('change', updateButtons);
+    var dashCustomGroup = document.getElementById('dashCustomJobGroup');
+    var dashCustomInput = document.getElementById('dashCustomJobInput');
+    if (jobTitle) {
+        jobTitle.addEventListener('change', function () {
+            if (dashCustomGroup) {
+                var isOther = this.value === 'other';
+                dashCustomGroup.style.display = isOther ? 'block' : 'none';
+                if (dashCustomInput) {
+                    if (isOther) dashCustomInput.setAttribute('required', 'required');
+                    else dashCustomInput.removeAttribute('required');
+                }
+            }
+            updateButtons();
+        });
+    }
+    if (dashCustomInput) {
+        dashCustomInput.addEventListener('input', updateButtons);
+    }
+
+    var enhJobSel = document.getElementById('enhJobSelection');
+    var enhCustomGroup = document.getElementById('enhCustomJobGroup');
+    var enhCustomInput = document.getElementById('enhCustomJobInput');
+    if (enhJobSel) {
+        enhJobSel.addEventListener('change', function () {
+            if (enhCustomGroup) {
+                var isOther = this.value === 'other';
+                enhCustomGroup.style.display = isOther ? 'block' : 'none';
+                if (enhCustomInput) {
+                    if (isOther) enhCustomInput.setAttribute('required', 'required');
+                    else enhCustomInput.removeAttribute('required');
+                }
+            }
+            updateButtons();
+        });
+        updateButtons();
+    }
+    if (enhCustomInput) {
+        enhCustomInput.addEventListener('input', updateButtons);
+    }
 
     var coverLetterInput = document.getElementById('coverLetter');
     if (coverLetterInput) {
@@ -635,7 +684,21 @@ document.addEventListener('DOMContentLoaded', function () {
                 .then(function (data) {
                     if (data.success) {
                         var modal = document.getElementById('successModal');
-                        if (modal) modal.style.display = 'flex';
+                        if (modal) {
+                            var h2 = modal.querySelector('h2');
+                            var p = modal.querySelector('p');
+                            var icon = modal.querySelector('.modal-icon');
+                            if (data.ml_flagged) {
+                                if (icon) icon.textContent = '🛡️';
+                                if (h2) h2.textContent = 'الوظيفة بانتظار مراجعة الإدارة';
+                                if (p) p.textContent = data.message || 'تم تحويل الوظيفة للمراجعة التلقائية للتحقق من معايير النشر.';
+                            } else {
+                                if (icon) icon.textContent = '✅';
+                                if (h2) h2.textContent = 'تم نشر الوظيفة بنجاح!';
+                                if (p) p.textContent = data.message || 'الوظيفة بقت متاحة على المنصة والمتقدمين يقدروا يقدموا عليها.';
+                            }
+                            modal.style.display = 'flex';
+                        }
                     } else {
                         var errBox = document.getElementById('applyError');
                         var errText = document.getElementById('applyErrorText');
@@ -739,7 +802,21 @@ document.addEventListener('DOMContentLoaded', function () {
                 .then(function (data) {
                     if (data.success) {
                         var modal = document.getElementById('successModal');
-                        if (modal) modal.style.display = 'flex';
+                        if (modal) {
+                            var h2 = modal.querySelector('h2');
+                            var p = modal.querySelector('p');
+                            var icon = modal.querySelector('.modal-icon');
+                            if (data.ml_flagged) {
+                                if (icon) icon.textContent = '🛡️';
+                                if (h2) h2.textContent = 'الوظيفة بانتظار مراجعة الإدارة';
+                                if (p) p.textContent = data.message || 'تم تحويل الوظيفة للمراجعة التلقائية للتحقق من معايير النشر.';
+                            } else {
+                                if (icon) icon.textContent = '✅';
+                                if (h2) h2.textContent = 'تم نشر الوظيفة بنجاح!';
+                                if (p) p.textContent = data.message || 'الوظيفة بقت متاحة على المنصة والمتقدمين يقدروا يقدموا عليها.';
+                            }
+                            modal.style.display = 'flex';
+                        }
                     } else {
                         alert(data.message || 'حدث خطأ أثناء النشر');
                         if (btn) {
@@ -1871,6 +1948,18 @@ function setAdminActivateQuickDuration(amount, unit) {
     }
 }
 
+function buildAdminJobRowActionsHtml(jobId, title, isNowActive) {
+    var safeTitle = String(title || '').replace(/'/g, "\\'");
+    var detailsBtn = '<button type="button" class="btn btn-outline btn-sm action-btn" ' +
+        'onclick="openAdminReviewModal(' + jobId + ')" ' +
+        'style="color: #2563eb; border-color: #2563eb; padding: 4px 8px; font-size: 0.8rem;" ' +
+        'title="عرض كافة تفاصيل الإعلان وتحليل الذكاء الاصطناعي">👁️ التفاصيل</button>';
+    var toggleBtn = isNowActive
+        ? '<button type="button" class="btn btn-danger btn-sm action-btn" onclick="openAdminRemoveModal(' + jobId + ', \'' + safeTitle + '\', this)">🗑️ تعطيل</button>'
+        : '<button type="button" class="btn btn-success btn-sm action-btn" onclick="openAdminActivateModal(' + jobId + ', \'' + safeTitle + '\', \'\', this)">♻️ تفعيل</button>';
+    return '<div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">' + detailsBtn + toggleBtn + '</div>';
+}
+
 function submitAdminActivateJob() {
     var idInput = document.getElementById('adminActivateTargetId');
     var jobId = idInput ? idInput.value : null;
@@ -1916,10 +2005,7 @@ function submitAdminActivateJob() {
                     var actCell = row.querySelector('.job-actions-cell');
                     if (actCell) {
                         var title = row.getAttribute('data-title') || '';
-                        var safeTitle = title.replace(/'/g, "\\'");
-                        actCell.innerHTML = '<div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">' +
-                            '<button type="button" class="btn btn-danger btn-sm action-btn" onclick="openAdminRemoveModal(' + jobId + ', \'' + safeTitle + '\', this)">🗑️ تعطيل</button>' +
-                            '</div>';
+                        actCell.innerHTML = buildAdminJobRowActionsHtml(jobId, title, true);
                     }
                 }
                 if (typeof filterAdminJobsTable === 'function') filterAdminJobsTable();
@@ -1958,10 +2044,7 @@ function submitAdminDirectActivate(jobId, expiresAt, btn) {
                     var actCell = row.querySelector('.job-actions-cell');
                     if (actCell) {
                         var title = row.getAttribute('data-title') || '';
-                        var safeTitle = title.replace(/'/g, "\\'");
-                        actCell.innerHTML = '<div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">' +
-                            '<button type="button" class="btn btn-danger btn-sm action-btn" onclick="openAdminRemoveModal(' + jobId + ', \'' + safeTitle + '\', this)">🗑️ تعطيل</button>' +
-                            '</div>';
+                        actCell.innerHTML = buildAdminJobRowActionsHtml(jobId, title, true);
                     }
                 }
                 if (typeof filterAdminJobsTable === 'function') filterAdminJobsTable();
@@ -2033,10 +2116,7 @@ function submitAdminRemoveJob() {
                     var actCell = row.querySelector('.job-actions-cell');
                     if (actCell) {
                         var title = row.getAttribute('data-title') || '';
-                        var safeTitle = title.replace(/'/g, "\\'");
-                        actCell.innerHTML = '<div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">' +
-                            '<button type="button" class="btn btn-success btn-sm action-btn" onclick="openAdminActivateModal(' + jobId + ', \'' + safeTitle + '\', \'\', this)">♻️ تفعيل</button>' +
-                            '</div>';
+                        actCell.innerHTML = buildAdminJobRowActionsHtml(jobId, title, false);
                     }
                 }
                 if (typeof filterAdminJobsTable === 'function') filterAdminJobsTable();
@@ -2071,15 +2151,62 @@ function openAdminReviewModal(jobId) {
                 return;
             }
             var j = data.job;
-            document.getElementById('revTitle').textContent = j.Title || '';
-            document.getElementById('revCompany').textContent = j.CompanyName || j.EmployerName || 'غير محدد';
-            document.getElementById('revEmployer').textContent = j.EmployerName || '';
-            document.getElementById('revCity').textContent = j.City || 'عن بُعد';
-            document.getElementById('revType').textContent = j.JobType || '';
-            document.getElementById('revLevel').textContent = j.ExperienceLevel || '';
-            document.getElementById('revExpiry').textContent = j.ExpiresAtFormatted || 'غير محدد';
-            document.getElementById('revDescription').textContent = j.Description || '';
-            document.getElementById('revRequirements').textContent = j.Requirements || 'لا توجد متطلبات مسجلة';
+            var setText = function (id, val) {
+                var el = document.getElementById(id);
+                if (el) el.textContent = val;
+            };
+
+            setText('revJobId', '#' + (j.JobID || ''));
+            var statusEl = document.getElementById('revStatusBadge');
+            if (statusEl) {
+                statusEl.textContent = j.StatusLabel || '';
+                statusEl.style.background = j.IsCurrentlyActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)';
+                statusEl.style.color = j.IsCurrentlyActive ? '#059669' : '#d97706';
+            }
+
+            setText('revTitle', j.Title || '');
+            setText('revCompany', j.CompanyName || j.EmployerName || 'غير محدد');
+            setText('revCompanyIndustry', j.CompanyIndustry || 'غير محدد');
+            var webEl = document.getElementById('revCompanyWebsite');
+            if (webEl) {
+                webEl.innerHTML = '';
+                var rawWeb = (j.CompanyWebsite || '').trim();
+                if (rawWeb && /^https?:\/\//i.test(rawWeb)) {
+                    var a = document.createElement('a');
+                    a.href = rawWeb;
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                    a.textContent = rawWeb;
+                    a.style.color = 'var(--accent)';
+                    webEl.appendChild(a);
+                } else {
+                    webEl.textContent = rawWeb || 'غير محدد';
+                }
+            }
+            setText('revEmployer', j.EmployerName || 'غير محدد');
+            setText('revEmployerEmail', j.EmployerEmail || 'غير محدد');
+            setText('revEmployerPhone', j.EmployerPhone || 'غير محدد');
+            setText('revCity', j.City || 'عن بُعد');
+            setText('revType', j.JobType || 'غير محدد');
+            setText('revLevel', j.ExperienceLevel || 'غير محدد');
+            setText('revSalary', j.SalaryFormatted || 'غير محدد');
+            setText('revAppsCount', (j.ApplicationsCount !== undefined && j.ApplicationsCount !== null) ? j.ApplicationsCount : 0);
+            setText('revPostedAt', j.PostedAtFormatted || 'غير محدد');
+            setText('revUpdatedAt', j.UpdatedAtFormatted || j.PostedAtFormatted || 'غير محدد');
+            setText('revExpiry', j.ExpiresAtFormatted || 'غير محدد');
+            setText('revDescription', j.Description || '');
+            setText('revRequirements', j.Requirements || 'لا توجد متطلبات مسجلة');
+
+            var compDescBox = document.getElementById('revCompanyDescBox');
+            var compDescEl = document.getElementById('revCompanyDesc');
+            if (compDescBox && compDescEl) {
+                if (j.CompanyDescription) {
+                    compDescEl.textContent = j.CompanyDescription;
+                    compDescBox.style.display = 'block';
+                } else {
+                    compDescBox.style.display = 'none';
+                }
+            }
 
             // Skills badges
             var skillsBox = document.getElementById('revSkills');
@@ -2122,17 +2249,49 @@ function openAdminReviewModal(jobId) {
                 }
             }
 
-            // Hook buttons
+            // AI Fake Job Analysis Box
+            var mlBox = document.getElementById('revMLFraudBox');
+            var mlTitle = document.getElementById('revMLFraudTitle');
+            var mlMeta = document.getElementById('revMLFraudMeta');
+            if (mlBox && mlTitle && mlMeta) {
+                if (j.MLFraudPrediction) {
+                    var isFraud = j.MLFraudPrediction === 'Fraudulent';
+                    var scoreVal = (j.MLFraudScore !== null && j.MLFraudScore !== undefined) ? Number(j.MLFraudScore).toFixed(4) : 'N/A';
+                    mlBox.style.display = 'block';
+                    mlBox.style.background = isFraud ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)';
+                    mlBox.style.border = isFraud ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.35)';
+                    mlTitle.style.color = isFraud ? '#dc2626' : '#059669';
+                    mlTitle.textContent = isFraud
+                        ? '⚠️ تحليل الذكاء الاصطناعي: إعلان مشبوه (Fraudulent)'
+                        : '🛡️ تحليل الذكاء الاصطناعي: إعلان حقيقي وآمن (Genuine)';
+                    mlMeta.textContent = 'LinearSVC Decision Score: ' + scoreVal + ' (Threshold: -0.25)' +
+                        (j.MLFraudScannedAtFormatted ? ' | وقت الفحص: ' + j.MLFraudScannedAtFormatted : '');
+                } else {
+                    mlBox.style.display = 'block';
+                    mlBox.style.background = 'rgba(107, 114, 128, 0.08)';
+                    mlBox.style.border = '1px solid rgba(107, 114, 128, 0.25)';
+                    mlTitle.style.color = 'var(--text-muted)';
+                    mlTitle.textContent = '🤖 تحليل الذكاء الاصطناعي: لم يتم الفحص بعد';
+                    mlMeta.textContent = 'لا توجد نتيجة مسجلة من موديل كشف الوظائف الوهمية لهذا الإعلان.';
+                }
+            }
+
+            // Hook buttons dynamically according to current status
             var approveBtn = document.getElementById('revApproveBtn');
+            var rejectBtn = document.getElementById('revRejectBtn');
             if (approveBtn) {
+                approveBtn.style.display = j.IsCurrentlyActive ? 'none' : 'inline-flex';
+                approveBtn.textContent = j.EmployerReviewNotes ? '✅ قبول وتحديد المدة' : '♻️ تفعيل وتحديد المدة';
                 approveBtn.onclick = function () {
                     closeAdminReviewModal();
                     openAdminActivateModal(j.JobID, j.Title, j.ExpiresAtInput);
                 };
             }
 
-            var rejectBtn = document.getElementById('revRejectBtn');
             if (rejectBtn) {
+                var canRejectOrDisable = Boolean(j.IsCurrentlyActive || j.EmployerReviewNotes);
+                rejectBtn.style.display = canRejectOrDisable ? 'inline-flex' : 'none';
+                rejectBtn.textContent = j.IsCurrentlyActive ? '🗑️ تعطيل الإعلان' : '❌ رفض مجدداً';
                 rejectBtn.onclick = function () {
                     closeAdminReviewModal();
                     openAdminRemoveModal(j.JobID, j.Title);
@@ -2169,12 +2328,13 @@ function filterAdminJobsTable() {
     rows.forEach(function (row) {
         if (row.cells.length < 5) return;
         var cat = row.getAttribute('data-status-cat') || '';
+        var mlFraud = row.getAttribute('data-ml-fraud') || '';
         var title = row.getAttribute('data-title') || '';
         var comp = row.getAttribute('data-company') || '';
         var emp = row.getAttribute('data-employer') || '';
         var id = row.getAttribute('data-job-id') || '';
 
-        var matchesStatus = (!statusFilter || cat === statusFilter);
+        var matchesStatus = (!statusFilter || (statusFilter === 'fraud_flagged' ? mlFraud === 'Fraudulent' : cat === statusFilter));
         var matchesSearch = (!searchQuery || title.includes(searchQuery) || comp.includes(searchQuery) || emp.includes(searchQuery) || id.includes(searchQuery));
 
         if (matchesStatus && matchesSearch) {
@@ -2711,26 +2871,38 @@ function recalculateApplicantCounts() {
     if (elRej) elRej.textContent = rejected;
 }
 
+function filterApplicantsBySegment() {
+    var activeBtn = document.querySelector('.status-filter-btn.btn-primary, .status-filter-btn.btn-success');
+    if (activeBtn) {
+        activeBtn.click();
+    }
+}
+window.filterApplicantsBySegment = filterApplicantsBySegment;
+
 function initApplicantsFilter() {
     var buttons = document.querySelectorAll('.status-filter-btn');
     if (!buttons || buttons.length === 0) return;
 
     function filterCards(filter) {
+        var segSelect = document.getElementById('filterSegment');
+        var segFilter = segSelect ? segSelect.value : '';
         var cards = document.querySelectorAll('.applicant-card');
         var visibleCount = 0;
 
         cards.forEach(function (card) {
             var st = card.getAttribute('data-status') || 'pending';
-            var match = false;
+            var cardSeg = card.getAttribute('data-segment-id') || '';
+            var matchStatus = false;
             if (filter === 'all') {
-                match = true;
+                matchStatus = true;
             } else if (filter === 'interview') {
-                match = (st === 'interview' || st === 'accepted');
+                matchStatus = (st === 'interview' || st === 'accepted');
             } else {
-                match = (st === filter);
+                matchStatus = (st === filter);
             }
+            var matchSegment = (!segFilter || cardSeg === segFilter);
 
-            if (match) {
+            if (matchStatus && matchSegment) {
                 card.style.display = 'block';
                 visibleCount++;
             } else {
@@ -3146,6 +3318,167 @@ document.addEventListener('click', function (e) {
 
 window.openImageLightbox = openImageLightbox;
 window.closeImageLightbox = closeImageLightbox;
+
+// ===================================
+// Machine Learning Integration Actions
+// ===================================
+function scanSingleJobML(jobId, btn) {
+    if (!jobId) return;
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳';
+    }
+
+    var formData = new FormData();
+    formData.append('job_id', jobId);
+
+    fetch('/admin/jobs/scan', { method: 'POST', body: formData })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (data.success) {
+                var cell = document.getElementById('job-ml-cell-' + jobId);
+                var row = document.getElementById('admin-job-row-' + jobId);
+                var scoreVal = (data.score !== undefined && data.score !== null) ? Number(data.score).toFixed(3) : '';
+                if (row) row.setAttribute('data-ml-fraud', data.prediction || '');
+                if (cell) {
+                    if (data.is_fraud) {
+                        cell.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                            '<span class="badge" style="background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.4);padding:3px 8px;border-radius:6px;font-size:0.78rem;font-weight:700;">⚠️ مشبوهة (' + scoreVal + ')</span>' +
+                            '<button type="button" class="btn btn-ghost btn-sm" onclick="scanSingleJobML(' + jobId + ', this)" style="padding:2px 6px;font-size:0.75rem;" title="إعادة فحص بالذكاء الاصطناعي">🔄</button>' +
+                            '</div>';
+                    } else {
+                        cell.innerHTML = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                            '<span class="badge" style="background:rgba(16,185,129,0.14);color:#10b981;border:1px solid rgba(16,185,129,0.35);padding:3px 8px;border-radius:6px;font-size:0.78rem;font-weight:700;">🛡️ آمنة (' + scoreVal + ')</span>' +
+                            '<button type="button" class="btn btn-ghost btn-sm" onclick="scanSingleJobML(' + jobId + ', this)" style="padding:2px 6px;font-size:0.75rem;" title="إعادة فحص بالذكاء الاصطناعي">🔄</button>' +
+                            '</div>';
+                    }
+                }
+                if (typeof filterAdminJobsTable === 'function') filterAdminJobsTable();
+            } else {
+                if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+                alert(data.message || 'تعذر تشغيل فحص الذكاء الاصطناعي');
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            alert('حدث خطأ في الاتصال بالسيرفر');
+        });
+}
+
+function scanAllJobsML(btn) {
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ جاري فحص كل الوظائف بالـ AI...';
+    }
+    fetch('/admin/jobs/scan-all', { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (data.success) {
+                alert(data.message);
+                window.location.reload();
+            } else {
+                alert(data.message || 'تعذر إتمام الفحص');
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            alert('تعذر الاتصال بالسيرفر');
+        });
+}
+
+function segmentAllCandidatesML(btn) {
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ جاري التصنيف بـ K-Means...';
+    }
+    fetch('/admin/candidates/segment-all', { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (data.success) {
+                alert(data.message);
+                window.location.reload();
+            } else {
+                alert(data.message || 'تعذر التصنيف');
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            alert('تعذر الاتصال بالسيرفر');
+        });
+}
+
+function refreshCandidateSegmentML(btn) {
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ جاري التحليل...';
+    }
+    fetch('/dashboard/segment', { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (data.success && data.segment) {
+                var titleEl = document.getElementById('candSegmentTitle');
+                var descEl = document.getElementById('candSegmentDesc');
+                if (titleEl) {
+                    var arName = data.segment.cluster_name_ar || data.segment.cluster_name || '';
+                    var enName = data.segment.cluster_name || '';
+                    titleEl.innerHTML = arName + ' <small class="text-muted" style="font-size:0.8rem;font-weight:400;">(' + enName + ')</small>';
+                }
+                if (descEl) {
+                    descEl.textContent = data.segment.description || '';
+                }
+            } else {
+                alert(data.message || 'تعذر تحديث التصنيف');
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            alert('تعذر الاتصال بالسيرفر');
+        });
+}
+
+window.scanSingleJobML = scanSingleJobML;
+window.scanAllJobsML = scanAllJobsML;
+window.segmentAllCandidatesML = segmentAllCandidatesML;
+window.refreshCandidateSegmentML = refreshCandidateSegmentML;
+
+function fillSampleHealthyJob() {
+    var titleEl = document.getElementById('jobTitle');
+    var descEl = document.getElementById('jobDesc');
+    var reqsEl = document.getElementById('jobReqs');
+    var typeEl = document.getElementById('jobType');
+    var levelEl = document.getElementById('expLevel');
+    var cityEl = document.getElementById('jobCity');
+    var salMinEl = document.getElementById('salaryMin');
+    var salMaxEl = document.getElementById('salaryMax');
+    var skillsEl = document.getElementById('jobSkills');
+    var expEl = document.getElementById('expiryDate');
+
+    if (titleEl) titleEl.value = 'Senior Backend PHP & SQL Server Developer';
+    if (descEl) descEl.value = 'We are looking for an experienced Backend Software Engineer to join our product engineering team in Cairo. You will design, develop, and maintain high-performance web applications and RESTful APIs using native PHP 8 and Microsoft SQL Server, collaborate closely with frontend developers and QA engineers, conduct code reviews, optimize database queries and indexing, and contribute to our scalable deployment pipelines.';
+    if (reqsEl) reqsEl.value = '- Bachelor degree in Computer Science, Software Engineering, or a related technical field.\n- 3+ years of hands-on production experience with PHP 8 (OOP/MVC) and RESTful API design.\n- Strong proficiency in Microsoft SQL Server (T-SQL, indexing, stored procedures, performance tuning).\n- Solid experience with Git version control, unit testing, and web application security best practices.\n- Strong analytical thinking and clear team communication skills.';
+    if (typeEl) typeEl.value = 'full-time';
+    if (levelEl) levelEl.value = 'senior';
+    if (cityEl) cityEl.value = 'Cairo, Egypt';
+    if (salMinEl) salMinEl.value = '22000';
+    if (salMaxEl) salMaxEl.value = '35000';
+    if (skillsEl) skillsEl.value = 'PHP, SQL Server, REST API, OOP, MVC, Git, Security, Unit Testing';
+
+    if (expEl && !expEl.value) {
+        var d = new Date();
+        d.setDate(d.getDate() + 14);
+        expEl.value = d.getFullYear() + '-' +
+            String(d.getMonth() + 1).padStart(2, '0') + '-' +
+            String(d.getDate()).padStart(2, '0') + 'T23:59';
+    }
+}
+window.fillSampleHealthyJob = fillSampleHealthyJob;
 
 
 

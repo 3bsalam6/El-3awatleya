@@ -166,6 +166,11 @@
                             <button type="button" class="remove-file" id="removeFile">x حذف</button>
                         </div>
 
+                        <div class="form-group mt-2" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 10px 14px;">
+                            <strong style="font-size: 0.88rem; color: #10b981; display: block;">🛡️ الفحص الإلزامي للـ ATS مفعّل تلقائياً</strong>
+                            <small class="text-muted" style="display: block; font-size: 0.78rem;">يُقبل فقط الـ CV الحقيقي المتوافق مع الـ ATS (≥ 70%) والقابل للقراءة رقمياً.</small>
+                        </div>
+
                         <!-- Why this job is suitable -->
                         <div class="form-group mt-3">
                             <label for="coverLetter">

@@ -99,10 +99,19 @@ class JobController
                 return;
             }
 
-            // Handle CV upload
+            // Handle CV upload (mandatory CV authenticity & ATS-Friendly verification)
             $cvId = null;
             if (isset($_FILES['cv']) && $_FILES['cv']['error'] === UPLOAD_ERR_OK) {
-                $cvId = $this->uploadCV($_FILES['cv']);
+                $uploadResult = $this->uploadCV($_FILES['cv'], true);
+                if (is_array($uploadResult) && empty($uploadResult['success'])) {
+                    echo json_encode([
+                        'success' => false,
+                        'message' => $uploadResult['message'] ?? 'فشل رفع الـ CV',
+                        'ats_report' => $uploadResult['ats_report'] ?? null,
+                    ]);
+                    return;
+                }
+                $cvId = is_array($uploadResult) ? ($uploadResult['cv_id'] ?? null) : $uploadResult;
                 if (!$cvId) {
                     echo json_encode(['success' => false, 'message' => 'فشل رفع الـ CV، تأكد أن الملف بصيغة PDF أو Word وحجمه أقل من 5MB']);
                     return;
@@ -140,18 +149,18 @@ class JobController
     }
 
     /**
-     * Upload CV file
+     * Upload CV file with authenticity & optional ATS-Friendly validation
      */
-    private function uploadCV($file)
+    private function uploadCV($file, $requireAts = false)
     {
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
         if (!in_array($ext, ['pdf', 'doc', 'docx'])) {
-            return null;
+            return ['success' => false, 'message' => 'صيغة الملف غير مدعومة. الصيغ المسموحة: PDF, DOC, DOCX'];
         }
 
         $size = (int)($file['size'] ?? 0);
         if ($size <= 0 || $size > MAX_FILE_SIZE) {
-            return null;
+            return ['success' => false, 'message' => 'حجم الملف غير مناسب (الحد الأقصى 5MB)'];
         }
 
         $uploadDir = __DIR__ . '/../../public/uploads/cvs/';
@@ -167,15 +176,25 @@ class JobController
             : copy($file['tmp_name'], $filePath);
 
         if ($moved) {
+            $cvCheck = MLService::validateCV($filePath, $requireAts);
+            if (is_array($cvCheck) && isset($cvCheck['is_valid_cv']) && !$cvCheck['is_valid_cv']) {
+                @unlink($filePath);
+                return [
+                    'success' => false,
+                    'message' => $cvCheck['reason'] ?? 'تم رفض السيرة الذاتية لأنها غير صالحة أو غير متوافقة مع الـ ATS.',
+                    'ats_report' => $cvCheck,
+                ];
+            }
+
             $db = Database::getInstance()->getConnection();
             $stmt = $db->prepare("
                 INSERT INTO CVs (UserID, FileName, FilePath, FileSize, FileType, IsActive)
                 VALUES (?, ?, ?, ?, ?, 1)
             ");
             $stmt->execute([Auth::id(), $fileName, '/public/uploads/cvs/' . $fileName, $size, $ext]);
-            return $db->lastInsertId();
+            return ['success' => true, 'cv_id' => $db->lastInsertId()];
         }
 
-        return null;
+        return ['success' => false, 'message' => 'فشل حفظ ملف السيرة الذاتية على السيرفر'];
     }
 }

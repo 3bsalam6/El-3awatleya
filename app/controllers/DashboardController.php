@@ -8,12 +8,27 @@ class DashboardController
     public function index()
     {
         Auth::requireRole('user');
+        MLService::ensureSchema();
 
         $jobModel = new Job();
         $appModel = new Application();
         $userModel = new User();
 
         $user = $userModel->getProfile(Auth::id());
+        $shouldAutoSegment = false;
+        if ($user) {
+            $hasData = MLService::hasCandidateData(Auth::id(), $user);
+            if (!$hasData && isset($user['MLSegmentID'])) {
+                // Fast SQL cleanup for stale default segment when account has no CV/Bio yet
+                MLService::clearCandidateSegment(Auth::id());
+                $user['MLSegmentID'] = null;
+                $user['MLSegmentName'] = null;
+                $user['MLSegmentDesc'] = null;
+            } elseif ($hasData && !isset($user['MLSegmentID'])) {
+                // Defer ML segmentation to async background request after page renders
+                $shouldAutoSegment = true;
+            }
+        }
         $recentJobs = $jobModel->getActive();
         $applications = $appModel->getByUser(Auth::id());
 

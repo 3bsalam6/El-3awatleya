@@ -327,24 +327,29 @@ class User
      */
     public function getAll($role = null, $search = null, $status = null)
     {
-        $sql = "SELECT * FROM Users WHERE Role != 'admin'";
+        $sql = "
+            SELECT u.*, up.MLSegmentID, up.MLSegmentName, up.MLSegmentDesc
+            FROM Users u
+            LEFT JOIN UserProfiles up ON u.UserID = up.UserID
+            WHERE u.Role != 'admin'
+        ";
         $params = [];
 
         if ($role) {
-            $sql .= " AND Role = ?";
+            $sql .= " AND u.Role = ?";
             $params[] = $role;
         }
         if ($status) {
-            $sql .= " AND ApprovalStatus = ?";
+            $sql .= " AND u.ApprovalStatus = ?";
             $params[] = $status;
         }
         if ($search) {
-            $sql .= " AND (FullName LIKE ? OR Email LIKE ?)";
+            $sql .= " AND (u.FullName LIKE ? OR u.Email LIKE ?)";
             $params[] = "%{$search}%";
             $params[] = "%{$search}%";
         }
 
-        $sql .= " ORDER BY CASE WHEN ApprovalStatus = 'pending' THEN 0 ELSE 1 END, CreatedAt DESC";
+        $sql .= " ORDER BY CASE WHEN u.ApprovalStatus = 'pending' THEN 0 ELSE 1 END, u.CreatedAt DESC";
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);

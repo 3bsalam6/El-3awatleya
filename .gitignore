@@ -1,0 +1,21 @@
+# Python & ML caches / local temp
+__pycache__/
+*.py[cod]
+*$py.class
+ml/_avast_/
+
+# Large local ML datasets (place CSVs in ml/data/)
+ml/data/*.csv
+Training Data/
+
+# Uploaded runtime files
+public/uploads/cvs/*
+public/uploads/avatars/*
+!public/uploads/cvs/.gitkeep
+!public/uploads/avatars/.gitkeep
+
+# IDE & OS metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

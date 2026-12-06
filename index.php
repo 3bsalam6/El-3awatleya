@@ -4,7 +4,7 @@
  * All requests are routed through this file
  * D:\Level 2 First Semester\Software Engineering - 1\El-3awatleya
  *  php -S localhost:8000 index.php
- *  http://localhost:8000/login
+ *  http://localhost:800ke0/login
  *  ngrok http 8000
  */
 
@@ -49,6 +49,7 @@ require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/app/helpers/Session.php';
 require_once __DIR__ . '/app/helpers/Auth.php';
 require_once __DIR__ . '/app/helpers/Mailer.php';
+require_once __DIR__ . '/app/helpers/MLService.php';
 
 // ===========================
 // Load Models
@@ -66,6 +67,7 @@ require_once __DIR__ . '/app/controllers/JobController.php';
 require_once __DIR__ . '/app/controllers/UserController.php';
 require_once __DIR__ . '/app/controllers/EmployerController.php';
 require_once __DIR__ . '/app/controllers/AdminController.php';
+require_once __DIR__ . '/app/controllers/EvaluationController.php';
 
 // ===========================
 // Start Session

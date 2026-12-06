@@ -293,6 +293,7 @@ class Job
                 (SELECT COUNT(*) FROM Jobs) AS TotalJobs,
                 (SELECT COUNT(*) FROM Jobs WHERE IsRemovedByAdmin = 1 AND (AdminReviewStatus IS NULL OR AdminReviewStatus != 'pending_review')) AS RemovedJobs,
                 (SELECT COUNT(*) FROM Jobs WHERE AdminReviewStatus = 'pending_review') AS PendingReviewJobs,
+                (SELECT COUNT(*) FROM Jobs WHERE MLFraudPrediction = 'Fraudulent') AS FraudFlaggedJobs,
                 (SELECT COUNT(*) FROM Jobs WHERE PostedAt >= DATEADD(DAY, -7, GETDATE())) AS NewJobsThisWeek
         ");
         return $stmt->fetch();

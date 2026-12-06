@@ -12,6 +12,7 @@ class EmployerController
     {
         $this->userModel = new User();
         $this->jobModel = new Job();
+        MLService::ensureSchema();
     }
 
     /**
@@ -48,6 +49,115 @@ class EmployerController
     }
 
     /**
+     * Detect keyboard-mash / gibberish text (e.g., long vowel-less Latin strings like "thtrhtr", "jytjyt", or repeated chars).
+     */
+    private function containsGibberish($text)
+    {
+        $text = trim((string)$text);
+        if ($text === '') {
+            return false;
+        }
+        $allowedAbbr = ['https', 'http', 'html', 'css', 'scss', 'php', 'sql', 'mssql', 'mysql', 'nosql', 'npm', 'npx', 'xml', 'json', 'jwt', 'csrf', 'grpc', 'smtp', 'mlops', 'devops', 'cicd', 'graphql', 'linux', 'nginx', 'react', 'flask', 'swift', 'unity', 'godot', 'figma'];
+        if (preg_match_all('/[A-Za-z]{5,}/', $text, $matches)) {
+            foreach ($matches[0] as $word) {
+                $low = strtolower($word);
+                if (in_array($low, $allowedAbbr, true)) {
+                    continue;
+                }
+                if (!preg_match('/[aeiouy]/', $low) || preg_match('/(.)\1{3,}/', $low)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Shared backend validation for job posting & editing (Defense-in-Depth alongside Fake Job ML model).
+     */
+    private function validateJobInput(array $post, $requireFutureExpiry = false)
+    {
+        $title = trim($post['title'] ?? '');
+        $description = trim($post['description'] ?? '');
+        $requirements = trim($post['requirements'] ?? '');
+        $jobType = $post['job_type'] ?? 'full-time';
+        $expLevel = $post['experience_level'] ?? 'entry';
+        $city = trim($post['city'] ?? '');
+        $skills = trim($post['skills'] ?? '');
+
+        if (mb_strlen($title) < 3 || mb_strlen($title) > 180) {
+            return ['valid' => false, 'message' => 'المسمى الوظيفي يجب أن يكون واضحاً (بين 3 و 180 حرف)'];
+        }
+        if ($this->containsGibberish($title)) {
+            return ['valid' => false, 'message' => 'المسمى الوظيفي يحتوي على حروف عشوائية غير مفهومة، برجاء كتابة مسمى حقيقي'];
+        }
+
+        $descWords = preg_split('/\s+/u', $description, -1, PREG_SPLIT_NO_EMPTY);
+        if (mb_strlen($description) < 50 || count($descWords) < 8) {
+            return ['valid' => false, 'message' => 'الوصف الوظيفي قصير جداً؛ يرجى كتابة 50 حرفاً (8 كلمات واضحة) على الأقل لتوضيح المهام والمسؤوليات'];
+        }
+        if ($this->containsGibberish($description)) {
+            return ['valid' => false, 'message' => 'الوصف الوظيفي يحتوي على نصوص عشوائية غير مفهومة، برجاء كتابة وصف مهني واضح'];
+        }
+        if ($requirements !== '' && $this->containsGibberish($requirements)) {
+            return ['valid' => false, 'message' => 'حقل المتطلبات يحتوي على كلمات عشوائية غير مفهومة، برجاء كتابة متطلبات واضحة'];
+        }
+
+        $allowedTypes = ['full-time', 'part-time', 'remote', 'internship', 'freelance'];
+        if (!in_array($jobType, $allowedTypes, true)) {
+            return ['valid' => false, 'message' => 'نوع الوظيفة غير صحيح'];
+        }
+
+        $allowedLevels = ['entry', 'mid', 'senior', 'lead'];
+        if (!in_array($expLevel, $allowedLevels, true)) {
+            return ['valid' => false, 'message' => 'مستوى الخبرة غير صحيح'];
+        }
+
+        $salaryMin = (isset($post['salary_min']) && $post['salary_min'] !== '') ? (float)$post['salary_min'] : null;
+        $salaryMax = (isset($post['salary_max']) && $post['salary_max'] !== '') ? (float)$post['salary_max'] : null;
+
+        if ($salaryMin !== null && $salaryMin < 0) {
+            return ['valid' => false, 'message' => 'الحد الأدنى للمرتب لا يمكن أن يكون بالسالب'];
+        }
+        if ($salaryMax !== null && $salaryMax < 0) {
+            return ['valid' => false, 'message' => 'الحد الأقصى للمرتب لا يمكن أن يكون بالسالب'];
+        }
+        if ($salaryMin !== null && $salaryMax !== null && $salaryMin > $salaryMax) {
+            return ['valid' => false, 'message' => 'الحد الأدنى للمرتب لا يمكن أن يكون أكبر من الحد الأقصى'];
+        }
+
+        $expiresAtRaw = !empty($post['expires_at']) ? trim($post['expires_at']) : null;
+        if ($requireFutureExpiry && empty($expiresAtRaw)) {
+            return ['valid' => false, 'message' => 'يرجى تحديد مدة أو تاريخ وساعة انتهاء التقديم'];
+        }
+
+        $expiresAtSql = null;
+        if ($expiresAtRaw) {
+            $ts = strtotime($expiresAtRaw);
+            if (!$ts || $ts <= time()) {
+                return ['valid' => false, 'message' => 'تاريخ وساعة انتهاء الإعلان لازم يكون في وقت مستقبلي وغير منتهي'];
+            }
+            $expiresAtSql = date('Y-m-d H:i:s', $ts);
+        }
+
+        return [
+            'valid' => true,
+            'data'  => [
+                'title'            => $title,
+                'description'      => $description,
+                'requirements'     => $requirements,
+                'job_type'         => $jobType,
+                'experience_level' => $expLevel,
+                'city'             => $city,
+                'salary_min'       => $salaryMin,
+                'salary_max'       => $salaryMax,
+                'skills'           => $skills,
+                'expires_at'       => $expiresAtSql,
+            ],
+        ];
+    }
+
+    /**
      * Handle post job POST
      */
     public function postJob()
@@ -55,55 +165,54 @@ class EmployerController
         Auth::requireRole('employer');
         header('Content-Type: application/json');
 
-        $salaryMin = (isset($_POST['salary_min']) && $_POST['salary_min'] !== '') ? (float)$_POST['salary_min'] : null;
-        $salaryMax = (isset($_POST['salary_max']) && $_POST['salary_max'] !== '') ? (float)$_POST['salary_max'] : null;
-
-        if ($salaryMin !== null && $salaryMin < 0) {
-            echo json_encode(['success' => false, 'message' => 'الحد الأدنى للمرتب لا يمكن أن يكون بالسالب']);
+        $check = $this->validateJobInput($_POST, false);
+        if (!$check['valid']) {
+            echo json_encode(['success' => false, 'message' => $check['message']]);
             return;
         }
 
-        if ($salaryMax !== null && $salaryMax < 0) {
-            echo json_encode(['success' => false, 'message' => 'الحد الأقصى للمرتب لا يمكن أن يكون بالسالب']);
-            return;
-        }
-
-        if ($salaryMin !== null && $salaryMax !== null && $salaryMin > $salaryMax) {
-            echo json_encode(['success' => false, 'message' => 'الحد الأدنى للمرتب لا يمكن أن يكون أكبر من الحد الأقصى']);
-            return;
-        }
-
-        $data = [
-            'employer_id' => Auth::id(),
-            'title' => trim($_POST['title'] ?? ''),
-            'description' => trim($_POST['description'] ?? ''),
-            'requirements' => trim($_POST['requirements'] ?? ''),
-            'job_type' => $_POST['job_type'] ?? 'full-time',
-            'experience_level' => $_POST['experience_level'] ?? 'entry',
-            'city' => trim($_POST['city'] ?? ''),
-            'salary_min' => $salaryMin,
-            'salary_max' => $salaryMax,
-            'skills' => trim($_POST['skills'] ?? ''),
-            'expires_at' => null,
-        ];
-
-        $expiresAt = !empty($_POST['expires_at']) ? trim($_POST['expires_at']) : null;
-        if ($expiresAt) {
-            $expiresTimestamp = strtotime($expiresAt);
-            if (!$expiresTimestamp || $expiresTimestamp <= time()) {
-                echo json_encode(['success' => false, 'message' => 'تاريخ وساعة انتهاء الإعلان لازم يكون في وقت مستقبلي وغير منتهي']);
-                return;
-            }
-            $data['expires_at'] = date('Y-m-d H:i:s', $expiresTimestamp);
-        }
-
-        if (empty($data['title']) || empty($data['description'])) {
-            echo json_encode(['success' => false, 'message' => 'لازم تملا الحقول المطلوبة (المسمى الوظيفي والوصف)']);
-            return;
-        }
+        $data = $check['data'];
+        $data['employer_id'] = Auth::id();
 
         $jobId = $this->jobModel->create($data);
-        echo json_encode(['success' => true, 'message' => 'تم نشر الوظيفة بنجاح! 🎉', 'job_id' => $jobId]);
+
+        // AI Fake Job & Scam Scan
+        $mlRes = MLService::scanAndSaveJob($jobId);
+        if (!empty($mlRes['is_fraudulent'])) {
+            // Automatically hold suspicious posting for Admin review before exposing to candidates
+            $db = Database::getInstance()->getConnection();
+            $stmtHold = $db->prepare("
+                UPDATE Jobs
+                SET IsActive = 0,
+                    IsRemovedByAdmin = 1,
+                    AdminReviewStatus = 'pending_review',
+                    AdminRemoveReason = N'تم تحويل الإعلان للمراجعة التلقائية بواسطة نظام كشف الوظائف الوهمية (AI)'
+                WHERE JobID = ?
+            ");
+            $stmtHold->execute([$jobId]);
+
+            try {
+                $logStmt = $db->prepare("INSERT INTO ActivityLogs (UserID, Action, EntityType, EntityID, Details, CreatedAt) VALUES (?, 'ai_fraud_flagged', 'Job', ?, ?, GETDATE())");
+                $logStmt->execute([Auth::id(), $jobId, "رصد نظام الذكاء الاصطناعي مؤشرات اشتباه في الوظيفة (#{$jobId}: {$data['title']}) بدرجة " . ($mlRes['decision_score'] ?? 0) . " وتم تحويلها لمراجعة الإدارة"]);
+            } catch (\Exception $e) {}
+
+            echo json_encode([
+                'success'    => true,
+                'ml_flagged' => true,
+                'ml_result'  => $mlRes,
+                'message'    => 'تم حفظ الوظيفة وتحويلها لمراجعة الإدارة التلقائية للتحقق من المعايير قبل النشر 🛡️ (نصيحة: احرص على كتابة وصف وظيفي مفصل ومتطلبات واضحة واستكمال نبذة وشعار الشركة لتسهيل النشر الفوري)',
+                'job_id'     => $jobId
+            ]);
+            return;
+        }
+
+        echo json_encode([
+            'success'    => true,
+            'ml_flagged' => false,
+            'ml_result'  => $mlRes,
+            'message'    => 'تم نشر الوظيفة بنجاح واجتازت الفحص الأمني التلقائي! 🎉🛡️',
+            'job_id'     => $jobId
+        ]);
     }
 
     /**
@@ -149,60 +258,22 @@ class EmployerController
             return;
         }
 
-        $salaryMin = (isset($_POST['salary_min']) && $_POST['salary_min'] !== '') ? (float)$_POST['salary_min'] : null;
-        $salaryMax = (isset($_POST['salary_max']) && $_POST['salary_max'] !== '') ? (float)$_POST['salary_max'] : null;
-
-        if ($salaryMin !== null && $salaryMin < 0) {
-            echo json_encode(['success' => false, 'message' => 'الحد الأدنى للمرتب لا يمكن أن يكون بالسالب']);
+        $check = $this->validateJobInput($_POST, true);
+        if (!$check['valid']) {
+            echo json_encode(['success' => false, 'message' => $check['message']]);
             return;
         }
 
-        if ($salaryMax !== null && $salaryMax < 0) {
-            echo json_encode(['success' => false, 'message' => 'الحد الأقصى للمرتب لا يمكن أن يكون بالسالب']);
-            return;
-        }
-
-        if ($salaryMin !== null && $salaryMax !== null && $salaryMin > $salaryMax) {
-            echo json_encode(['success' => false, 'message' => 'الحد الأدنى للمرتب لا يمكن أن يكون أكبر من الحد الأقصى']);
-            return;
-        }
-
-        $data = [
-            'title' => trim($_POST['title'] ?? ''),
-            'description' => trim($_POST['description'] ?? ''),
-            'requirements' => trim($_POST['requirements'] ?? ''),
-            'job_type' => $_POST['job_type'] ?? 'full-time',
-            'experience_level' => $_POST['experience_level'] ?? 'entry',
-            'city' => trim($_POST['city'] ?? ''),
-            'salary_min' => $salaryMin,
-            'salary_max' => $salaryMax,
-            'skills' => trim($_POST['skills'] ?? ''),
-            'employer_notes' => trim($_POST['employer_notes'] ?? ''),
-            'expires_at' => null,
-        ];
-
-        $expiresAt = !empty($_POST['expires_at']) ? trim($_POST['expires_at']) : null;
-        if (empty($expiresAt)) {
-            echo json_encode(['success' => false, 'message' => 'يرجى تحديد مدة أو تاريخ وساعة انتهاء التقديم']);
-            return;
-        }
-
-        $expiresTimestamp = strtotime($expiresAt);
-        if (!$expiresTimestamp || $expiresTimestamp <= time()) {
-            echo json_encode(['success' => false, 'message' => 'تاريخ وساعة انتهاء الإعلان لازم يكون في وقت مستقبلي وغير منتهي']);
-            return;
-        }
-        $data['expires_at'] = date('Y-m-d H:i:s', $expiresTimestamp);
-
-        if (empty($data['title']) || empty($data['description'])) {
-            echo json_encode(['success' => false, 'message' => 'لازم تملا الحقول المطلوبة (المسمى الوظيفي والوصف)']);
-            return;
-        }
+        $data = $check['data'];
+        $data['employer_notes'] = trim($_POST['employer_notes'] ?? '');
 
         // Resubmit for admin review
         $res = $this->jobModel->resubmitForReview($jobId, Auth::id(), $data);
 
         if ($res) {
+            // Re-scan updated job posting with Fake Job AI model
+            MLService::scanAndSaveJob($jobId);
+
             // Log activity
             try {
                 $db = Database::getInstance()->getConnection();

@@ -66,10 +66,57 @@
                         <?php if (!empty($evaluation['TargetRole'])): ?>
                             <br><strong>الوظيفة المستهدفة: <?= htmlspecialchars($evaluation['TargetRole']) ?></strong>
                         <?php endif; ?>
+                        <?php if (!empty($user['MLSegmentName'])): ?>
+                            <br><span class="badge" style="display: inline-block; margin-top: 8px; background: rgba(196, 113, 43, 0.16); color: #c4712b; border: 1px solid rgba(196, 113, 43, 0.4); padding: 4px 12px; border-radius: 16px; font-size: 0.85rem; font-weight: 700;">
+                                🎯 تصنيف سوق العمل (AI Cluster #<?= (int)$user['MLSegmentID'] ?>): <?= htmlspecialchars(MLService::getSegmentArabicLabel($user['MLSegmentName'], $user['MLSegmentID'] ?? null)) ?> (<?= htmlspecialchars($user['MLSegmentName']) ?>)
+                            </span>
+                        <?php endif; ?>
+                        <?php if (!empty($evalMLMeta['crawler_info']['source'])): ?>
+                            <br><small class="text-muted" style="display: inline-block; margin-top: 6px; font-size: 0.78rem;">
+                                🤖 مصدر متطلبات التقييم: <?= htmlspecialchars($evalMLMeta['crawler_info']['source']) ?>
+                                <?php if (isset($evalMLMeta['cosine_similarity'])): ?>
+                                    · تشابه دلالي (TF-IDF Cosine): <?= round((float)$evalMLMeta['cosine_similarity'] * 100, 1) ?>%
+                                <?php endif; ?>
+                            </small>
+                        <?php endif; ?>
                     </p>
                 </div>
 
                 <div class="dashboard-grid">
+
+                    <?php if (!empty($atsReport) && isset($atsReport['ats_score'])): ?>
+                        <?php
+                            $atsScore = (int)($atsReport['ats_score'] ?? 0);
+                            $isAtsOk = !empty($atsReport['ats_friendly']);
+                        ?>
+                        <div class="card card-full" style="border: 1.5px solid <?= $isAtsOk ? 'rgba(16, 185, 129, 0.4)' : 'rgba(245, 158, 11, 0.4)' ?>; background: <?= $isAtsOk ? 'rgba(16, 185, 129, 0.05)' : 'rgba(245, 158, 11, 0.05)' ?>;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                                <div>
+                                    <h2 class="card-title" style="margin: 0;">🤖 تقرير التوافق مع أنظمة الـ ATS (ATS-Friendly Report)</h2>
+                                    <p class="card-desc" style="margin: 4px 0 0;">
+                                        <?= htmlspecialchars($atsReport['reason'] ?? '') ?>
+                                        <?php if (!empty($atsReport['word_count'])): ?>
+                                            · <span class="text-muted">(<?= (int)$atsReport['word_count'] ?> كلمة · <?= (int)($atsReport['pages'] ?? 1) ?> صفحة)</span>
+                                        <?php endif; ?>
+                                    </p>
+                                </div>
+                                <span class="badge" style="background: <?= $isAtsOk ? '#10b981' : '#f59e0b' ?>; color: #111; font-weight: 800; padding: 6px 14px; border-radius: 20px; font-size: 0.95rem;">
+                                    <?= $isAtsOk ? '✅ ATS Friendly' : '⚠️ يحتاج تحسين ATS' ?> · <?= $atsScore ?>%
+                                </span>
+                            </div>
+
+                            <?php if (!empty($atsReport['checks'])): ?>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px;">
+                                    <?php foreach ($atsReport['checks'] as $chk): ?>
+                                        <div style="padding: 8px 12px; border-radius: 8px; border: 1px solid <?= !empty($chk['passed']) ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.35)' ?>; background: rgba(255,255,255,0.03); font-size: 0.84rem; display: flex; align-items: center; gap: 8px;">
+                                            <span><?= !empty($chk['passed']) ? '✅' : '❌' ?></span>
+                                            <span><?= htmlspecialchars($chk['label'] ?? '') ?></span>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
 
                     <!-- Skills Breakdown -->
                     <div class="card">
@@ -141,13 +188,17 @@
                     <?php if (!empty($courses)): ?>
                         <div class="card card-full courses-section" id="coursesSection">
                             <div class="courses-header">
-                                <h2 class="card-title">📚 كورسات مقترحة</h2>
-                                <span class="tag tag-warning">موصى بها لتقوية ملفك</span>
+                                <h2 class="card-title">📚 مصادر تعلم وبحث لتطوير مهاراتك</h2>
+                                <span class="tag tag-warning">روابط بحث مباشرة حسب النواقص</span>
                             </div>
-                            <p class="card-desc">دورات وكورسات تساعدك على إتقان المهارات المطلوبة</p>
+                            <p class="card-desc">روابط بحث عن دورات وشروحات في المنصات التعليمية للمهارات التي تحتاج تقويتها</p>
 
                             <div class="courses-grid">
                                 <?php foreach ($courses as $c): ?>
+                                    <?php
+                                        $urlStr = $c['CourseURL'] ?? '#';
+                                        $isSearchLink = (strpos($urlStr, 'search') !== false || strpos($urlStr, 'results') !== false);
+                                    ?>
                                     <div class="course-card">
                                         <div class="course-provider">
                                             <span class="course-provider-icon">🎓</span>
@@ -159,7 +210,9 @@
                                         <?php if (!empty($c['Description'])): ?>
                                             <p class="course-desc"><?= htmlspecialchars($c['Description']) ?></p>
                                         <?php endif; ?>
-                                        <a href="<?= htmlspecialchars($c['CourseURL'] ?? '#') ?>" class="btn btn-outline btn-sm mt-1" target="_blank" rel="noopener">افتح الكورس ↗</a>
+                                        <a href="<?= htmlspecialchars($urlStr) ?>" class="btn btn-outline btn-sm mt-1" target="_blank" rel="noopener">
+                                            <?= $isSearchLink ? 'ابحث عن دورات في ' . htmlspecialchars($c['SkillTargeted']) . ' ↗' : 'افتح الكورس ↗' ?>
+                                        </a>
                                     </div>
                                 <?php endforeach; ?>
                             </div>

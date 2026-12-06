@@ -10,6 +10,7 @@ class UserController
     public function __construct()
     {
         $this->userModel = new User();
+        MLService::ensureSchema();
     }
 
     /**
@@ -110,6 +111,12 @@ class UserController
             'github'    => $github,
             'portfolio' => $portfolio,
         ]);
+
+        // Refresh Candidate Market Segmentation based on updated profile/bio
+        $segRes = MLService::segmentAndSaveCandidate(Auth::id());
+        if (!empty($segRes['insufficient_data'])) {
+            MLService::clearCandidateSegment(Auth::id());
+        }
 
         $pendingParts = [];
 
@@ -377,22 +384,61 @@ class UserController
             $enhancements[] = $req;
         }
 
+        $activeJobs = (new Job())->getActive();
+
+        $cvStmt = $db->prepare("SELECT TOP 1 CVID, FileName FROM CVs WHERE UserID = ? AND IsActive = 1 ORDER BY UploadedAt DESC");
+        $cvStmt->execute([Auth::id()]);
+        $latestCV = $cvStmt->fetch(PDO::FETCH_ASSOC);
+
         require __DIR__ . '/../views/user/enhancements.php';
     }
 
     /**
-     * Request enhancement POST
+     * Request enhancement POST (ML CV-to-Job Matcher + Web Crawler for 'Other')
      */
     public function requestEnhancement()
     {
         Auth::requireRole('user');
         header('Content-Type: application/json');
 
+        $jobSelection = trim($_POST['job_selection'] ?? '');
+        $customJobTitle = trim($_POST['custom_job_title'] ?? '');
         $message = trim($_POST['message'] ?? '');
+        $requireAts = !empty($_POST['require_ats']);
         $userId = Auth::id();
         $db = Database::getInstance()->getConnection();
 
+        $targetRole = '';
+        $jobDescription = '';
+        $jobRequirements = '';
+        $jobSkills = '';
+        $isCustomRole = false;
+
+        if ($jobSelection === 'other') {
+            if (mb_strlen($customJobTitle) < 2) {
+                echo json_encode(['success' => false, 'message' => 'برجاء كتابة المسمى الوظيفي المطلوب عند اختيار "أخرى"']);
+                return;
+            }
+            $targetRole = $customJobTitle;
+            $isCustomRole = true;
+        } elseif (!empty($jobSelection) && is_numeric($jobSelection)) {
+            $jobRow = (new Job())->findById((int)$jobSelection);
+            if (!$jobRow) {
+                echo json_encode(['success' => false, 'message' => 'الوظيفة المختارة غير موجودة']);
+                return;
+            }
+            $targetRole = $jobRow['Title'];
+            $jobDescription = $jobRow['Description'] ?? '';
+            $jobRequirements = $jobRow['Requirements'] ?? '';
+            $jobSkills = $jobRow['Skills'] ?? '';
+        } else {
+            echo json_encode(['success' => false, 'message' => 'برجاء اختيار الوظيفة المستهدفة أو اختيار "أخرى" وكتابتها']);
+            return;
+        }
+
         $cvId = null;
+        $cvFilePath = null;
+        $isNewUpload = false;
 
         // Check if new CV uploaded
         if (isset($_FILES['cv']) && $_FILES['cv']['error'] === UPLOAD_ERR_OK) {
@@ -412,61 +458,92 @@ class UserController
             $fileName = 'cv_' . $userId . '_' . time() . '.' . $ext;
             $destPath = $uploadDir . $fileName;
 
-            if (move_uploaded_file($file['tmp_name'], $destPath)) {
-                $cvStmt = $db->prepare("
-                    INSERT INTO CVs (UserID, FileName, FilePath, FileSize, FileType, IsActive, UploadedAt)
-                    VALUES (?, ?, ?, ?, ?, 1, GETDATE())
-                ");
-                $cvStmt->execute([$userId, $file['name'], $destPath, $file['size'], $ext]);
-                $cvId = $db->lastInsertId();
+            if (!move_uploaded_file($file['tmp_name'], $destPath)) {
+                echo json_encode(['success' => false, 'message' => 'فشل في رفع ملف السيرة الذاتية']);
+                return;
+            }
+
+            // Validate uploaded CV before saving to DB
+            $cvCheck = MLService::validateCV($destPath, $requireAts, $ext);
+            if (is_array($cvCheck) && isset($cvCheck['is_valid_cv']) && !$cvCheck['is_valid_cv']) {
+                @unlink($destPath);
+                echo json_encode([
+                    'success' => false,
+                    'message' => $cvCheck['reason'] ?? 'تم رفض الملف: السيرة الذاتية غير صالحة.',
+                ]);
+                return;
+            }
+
+            $cvFilePath = $destPath;
+            $isNewUpload = true;
+        } else {
+            // Use user's latest valid active CV
+            $latestStmt = $db->prepare("SELECT TOP 1 CVID, FilePath FROM CVs WHERE UserID = ? AND IsActive = 1 ORDER BY UploadedAt DESC");
+            $latestStmt->execute([$userId]);
+            $latestCV = $latestStmt->fetch(PDO::FETCH_ASSOC);
+            if ($latestCV) {
+                $cvId = $latestCV['CVID'];
+                $cvFilePath = $latestCV['FilePath'];
+                $existingCheck = MLService::validateCV($cvFilePath, $requireAts);
+                if (is_array($existingCheck) && isset($existingCheck['is_valid_cv']) && !$existingCheck['is_valid_cv']) {
+                    echo json_encode([
+                        'success' => false,
+                        'message' => ($existingCheck['reason'] ?? 'السيرة الذاتية المسجلة غير صالحة') . ' — يرجى رفع CV سليم جديد.',
+                    ]);
+                    return;
+                }
             }
         }
 
-        if (!$cvId) {
-            // Find user's latest CV
-            $latestStmt = $db->prepare("SELECT TOP 1 CVID FROM CVs WHERE UserID = ? ORDER BY UploadedAt DESC");
-            $latestStmt->execute([$userId]);
-            $latestCV = $latestStmt->fetch(PDO::FETCH_ASSOC);
-            $cvId = $latestCV['CVID'] ?? null;
-        }
-
-        if (!$cvId) {
-            echo json_encode(['success' => false, 'message' => 'برجاء رفع السيرة الذاتية أولاً ليتمكن النظام من تحليلها']);
+        if (!$cvFilePath) {
+            echo json_encode(['success' => false, 'message' => 'برجاء رفع السيرة الذاتية أولاً ليتمكن الذكاء الاصطناعي من تحليلها']);
             return;
         }
+
+        // Run ML CV-to-Job Enhancer + Crawler
+        $mlRes = MLService::evaluateCVForJob([
+            'cv_file_path'     => $cvFilePath,
+            'target_role'      => $targetRole,
+            'job_description'  => $jobDescription,
+            'job_requirements' => $jobRequirements,
+            'job_skills'       => $jobSkills,
+            'user_message'     => $message,
+            'is_custom_role'   => $isCustomRole,
+            'require_ats'      => $requireAts,
+        ]);
+
+        if (empty($mlRes['success']) || (isset($mlRes['is_valid_cv']) && !$mlRes['is_valid_cv'])) {
+            if ($isNewUpload) {
+                @unlink($cvFilePath);
+            }
+            echo json_encode(['success' => false, 'message' => $mlRes['reason'] ?? 'تعذر تحليل السيرة الذاتية']);
+            return;
+        }
+
+        if ($isNewUpload) {
+            $cvStmt = $db->prepare("
+                INSERT INTO CVs (UserID, FileName, FilePath, FileSize, FileType, IsActive, UploadedAt)
+                VALUES (?, ?, ?, ?, ?, 1, GETDATE())
+            ");
+            $cvStmt->execute([$userId, $_FILES['cv']['name'], $cvFilePath, $_FILES['cv']['size'], $ext]);
+            $cvId = $db->lastInsertId();
+            MLService::segmentAndSaveCandidate($userId, $cvFilePath);
+        }
+
+        $matchScore = (int)($mlRes['overall_score'] ?? 0);
+        $crawlInfo = $mlRes['crawler_info'] ?? [];
+        $sourceNote = !empty($crawlInfo['source']) ? " | المصدر: {$crawlInfo['source']}" : '';
+        $fullRequestMsg = "الوظيفة المستهدفة: {$targetRole} (تطابق {$matchScore}%{$sourceNote})" . ($message ? "\nملاحظتك: {$message}" : '');
 
         // Insert Enhancement Request
         $reqStmt = $db->prepare("
             INSERT INTO EnhancementRequests (UserID, CVID, RequestMessage, Status, RequestedAt, CompletedAt)
             VALUES (?, ?, ?, 'completed', GETDATE(), GETDATE())
         ");
-        $reqStmt->execute([$userId, $cvId, $message ?: null]);
+        $reqStmt->execute([$userId, $cvId, $fullRequestMsg]);
         $requestId = $db->lastInsertId();
 
-        // Generate tailored suggestions
-        $suggestions = [
-            [
-                'category' => 'المهارات التقنية',
-                'suggestion' => 'أضف أهم الأدوات والتقنيات الحديثة المطلوبة في مجالك وحدد مستواك فيها بدقة.',
-                'priority' => 'high'
-            ],
-            [
-                'category' => 'تنسيق الـ CV',
-                'suggestion' => 'اجعل السيرة الذاتية موجزة (صفحة واحدة أو اثنتين) ونسق الأقسام بترتيب زمني عكسي.',
-                'priority' => 'medium'
-            ],
-            [
-                'category' => 'الخبرات والإنجازات',
-                'suggestion' => 'استخدم أرقاماً ونتائج قابلة للقياس لوصف إنجازاتك في المشروعات السابقة.',
-                'priority' => 'high'
-            ],
-            [
-                'category' => 'الروابط المهنية',
-                'suggestion' => 'أضف روابط مباشرة ومحدثة لحساباتك المهنية (LinkedIn, GitHub, Portfolio).',
-                'priority' => 'low'
-            ]
-        ];
-
+        $suggestions = $mlRes['enhancements'] ?? [];
         $resStmt = $db->prepare("
             INSERT INTO EnhancementResults (RequestID, Category, Suggestion, Priority, CreatedAt)
             VALUES (?, ?, ?, ?, GETDATE())
@@ -477,8 +554,37 @@ class UserController
 
         // Log activity
         $logStmt = $db->prepare("INSERT INTO ActivityLogs (UserID, Action, EntityType, EntityID, Details, CreatedAt) VALUES (?, 'request_enhancement', 'Enhancement', ?, ?, GETDATE())");
-        $logStmt->execute([$userId, $requestId, 'طلب اقتراحات تحسين السيرة الذاتية']);
+        $logStmt->execute([$userId, $requestId, "طلب تحسين السيرة الذاتية لوظيفة {$targetRole} (نسبة التطابق {$matchScore}%)"]);
 
-        echo json_encode(['success' => true, 'message' => 'تم استلام طلب التحسينات وتوليد الاقتراحات بنجاح! 🎉']);
+        echo json_encode([
+            'success' => true,
+            'match_score' => $matchScore,
+            'crawler_source' => $crawlInfo['source'] ?? null,
+            'message' => "تم تحليل الـ CV لوظيفة ({$targetRole}) بنسبة تطابق {$matchScore}% وتوليد التوصيات بنجاح! 🎉",
+        ]);
+    }
+
+    /**
+     * Refresh Candidate Market Segment via AJAX POST
+     */
+    public function refreshMarketSegment()
+    {
+        Auth::requireRole('user');
+        header('Content-Type: application/json');
+
+        $res = MLService::segmentAndSaveCandidate(Auth::id());
+        if (!empty($res['success'])) {
+            echo json_encode([
+                'success' => true,
+                'segment' => $res,
+                'message' => 'تم تحديث تصنيفك في سوق العمل بنجاح 🎯'
+            ]);
+            return;
+        }
+
+        if (!empty($res['insufficient_data'])) {
+            MLService::clearCandidateSegment(Auth::id());
+        }
+        echo json_encode(['success' => false, 'message' => $res['error'] ?? 'تعذر تحليل التصنيف حالياً']);
     }
 }

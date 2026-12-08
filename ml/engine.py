@@ -29,13 +29,14 @@ FAKE_JOB_DIR = Path(__file__).resolve().parent / "fake_job"
 SEGMENTATION_MODEL_PATH = Path(__file__).resolve().parent / "models" / "candidate_segmentation_model.joblib"
 MATCHER_MODEL_PATH = Path(__file__).resolve().parent / "models" / "cv_job_matcher_model.joblib"
 PROFILES_CSV_PATH = Path(__file__).resolve().parent / "models" / "cluster_profiles.csv"
+SKILL_RULES_MODEL_PATH = Path(__file__).resolve().parent / "models" / "skill_cooccurrence_model.joblib"
 
 if str(FAKE_JOB_DIR) not in sys.path:
     sys.path.insert(0, str(FAKE_JOB_DIR))
 
 from predict import load_model_components as load_fake_job_components, predict_job as raw_predict_job
 
-
+_SKILL_RULES_BUNDLE = None
 _FAKE_JOB_COMPONENTS = None
 _SEGMENTATION_BUNDLE = None
 _MATCHER_BUNDLE = None
@@ -69,6 +70,17 @@ def get_segmentation_bundle():
             )
         _SEGMENTATION_BUNDLE = joblib.load(SEGMENTATION_MODEL_PATH)
     return _SEGMENTATION_BUNDLE
+
+####################################################
+def get_skill_rules_bundle():
+    global _SKILL_RULES_BUNDLE
+    if _SKILL_RULES_BUNDLE is None:
+        if not SKILL_RULES_MODEL_PATH.exists():
+            raise FileNotFoundError(
+                f"Skill co-occurrence model not found at {SKILL_RULES_MODEL_PATH}. Run the Skill_Cooccurrence_Mining notebook first."
+            )
+        _SKILL_RULES_BUNDLE = joblib.load(SKILL_RULES_MODEL_PATH)
+    return _SKILL_RULES_BUNDLE
 
 
 def extract_cv_text(cv_file_path: str | None) -> str:
@@ -397,6 +409,28 @@ def predict_fake_job(payload: dict) -> dict:
         "flag_reasons": guard_reasons,
     }
 
+
+
+###########################
+def suggest_related_skills(current_skills: list[str], top_n: int = 8) -> dict:
+    """Given skills already entered, suggest commonly co-occurring skills."""
+    bundle = get_skill_rules_bundle()
+    current_lower = {s.lower().strip() for s in current_skills}
+
+    suggestions: dict[str, float] = {}
+    for rule in bundle["rules"]:
+        antecedents = {a.lower().strip() for a in rule["antecedents"]}
+        if antecedents.issubset(current_lower):
+            for c in rule["consequents"]:
+                if c.lower().strip() not in current_lower:
+                    suggestions[c] = max(suggestions.get(c, 0), rule["confidence"])
+
+    ranked = sorted(suggestions.items(), key=lambda x: x[1], reverse=True)[:top_n]
+    return {
+        "success": True,
+        "input_skills": current_skills,
+        "suggested_skills": [s for s, _ in ranked],
+    }
 
 def predict_candidate_segment(
     skills: str = "",

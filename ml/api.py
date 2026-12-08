@@ -52,13 +52,17 @@ class EvaluateEnhanceCVRequest(BaseModel):
     is_custom_role: bool = False
     require_ats: bool = False
 
+####################################
+class SkillSuggestionRequest(BaseModel):
+    current_skills: list[str] = []
+    top_n: int = 8
 
 @app.on_event("startup")
 def warm_models():
     engine.get_fake_job_components()
     engine.get_segmentation_bundle()
     engine.get_matcher_bundle()
-
+    engine.get_skill_rules_bundle()
 
 @app.get("/health")
 def health():
@@ -86,6 +90,10 @@ def predict_candidate_segment(req: CandidateSegmentRequest):
         cv_file_path=req.cv_file_path,
     )
 
+######################
+@app.post("/predict/skill-suggestions")
+def predict_skill_suggestions(req: SkillSuggestionRequest):
+    return engine.suggest_related_skills(req.current_skills, req.top_n)
 
 @app.post("/validate/cv")
 def validate_cv(req: ValidateCVRequest):

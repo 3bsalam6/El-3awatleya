@@ -7,3 +7,4 @@ fastapi
 uvicorn
 pypdf
 python-docx
+mlxtend

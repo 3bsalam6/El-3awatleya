@@ -106,6 +106,19 @@
                         </div>
                     </div>
                 <?php endif; ?>
+
+                <div class="job-detail-section mt-3" style="padding-top: 12px; border-top: 1px dashed var(--border);">
+                    <button type="button" class="btn btn-outline btn-sm"
+                        onclick="requestJobPageSalaryEstimate(this)"
+                        data-title="<?= htmlspecialchars($job['Title'] ?? '') ?>"
+                        data-skills="<?= htmlspecialchars($job['Skills'] ?? '') ?>"
+                        data-level="<?= htmlspecialchars($job['ExperienceLevel'] ?? '') ?>"
+                        data-type="<?= htmlspecialchars($job['JobType'] ?? '') ?>"
+                        style="border-color: #c4712b; color: #c4712b; font-weight: 600;">
+                        💰 تقدير متوسط الراتب لهذه الوظيفة في مصر (AI)
+                    </button>
+                    <div id="applySalaryEstimateBox" style="display: none; margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: rgba(196, 113, 43, 0.08); border: 1px solid rgba(196, 113, 43, 0.3); font-size: 0.86rem;"></div>
+                </div>
             </div>
 
             <!-- Application Form -->
@@ -168,7 +181,7 @@
 
                         <div class="form-group mt-2" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 10px 14px;">
                             <strong style="font-size: 0.88rem; color: #10b981; display: block;">🛡️ الفحص الإلزامي للـ ATS مفعّل تلقائياً</strong>
-                            <small class="text-muted" style="display: block; font-size: 0.78rem;">يُقبل فقط الـ CV الحقيقي المتوافق مع الـ ATS (≥ 70%) والقابل للقراءة رقمياً.</small>
+                            <small class="text-muted" style="display: block; font-size: 0.78rem;">يُقبل فقط الـ CV الحقيقي المتوافق مع معايير الـ ATS والقابل للقراءة رقمياً.</small>
                         </div>
 
                         <!-- Why this job is suitable -->

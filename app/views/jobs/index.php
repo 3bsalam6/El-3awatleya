@@ -21,7 +21,7 @@
             <a href="/dashboard" class="nav-link">لوحة التحكم</a>
             <a href="/jobs" class="nav-link active">الوظائف</a>
             <a href="/my-applications" class="nav-link">طلباتي</a>
-            <a href="/enhancements" class="nav-link">تحسين الـ CV</a>
+            <a href="/cv-builder" class="nav-link">اعمل / عدّل CV</a>
         </div>
         <div class="navbar-actions">
             <a href="/settings" class="user-pill">

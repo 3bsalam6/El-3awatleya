@@ -4,8 +4,10 @@ __pycache__/
 *$py.class
 ml/_avast_/
 
-# Large local ML datasets (place CSVs in ml/data/)
+# Large local ML datasets (place CSVs/Parquet in ml/data/)
 ml/data/*.csv
+ml/data/*.parquet
+*.parquet
 Training Data/
 
 # Uploaded runtime files

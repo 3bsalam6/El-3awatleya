@@ -3480,5 +3480,492 @@ function fillSampleHealthyJob() {
 }
 window.fillSampleHealthyJob = fillSampleHealthyJob;
 
+function renderSalaryEstimateHtml(data, mode) {
+    var monthlyEgp = Number(data.estimated_monthly_egp || 0).toLocaleString('en-US');
+    var annualEgp = Number(data.estimated_annual_egp || 0).toLocaleString('en-US');
+    var lowEgp = Number(data.range_low_monthly_egp || 0).toLocaleString('en-US');
+    var highEgp = Number(data.range_high_monthly_egp || 0).toLocaleString('en-US');
+    var applyBtnHtml = '';
+    if (mode === 'post' || mode === 'edit') {
+        var lowRaw = Number(data.range_low_monthly_egp || 0);
+        var highRaw = Number(data.range_high_monthly_egp || 0);
+        applyBtnHtml = ' <button type="button" class="btn btn-outline btn-sm" style="margin-top:6px; width:auto; font-size:0.78rem; padding:3px 10px; border-color:#10b981; color:#10b981;" ' +
+            'onclick="applySuggestedSalaryRange(\'' + mode + '\',' + lowRaw + ',' + highRaw + ')">✅ تطبيق النطاق (' + lowEgp + ' - ' + highEgp + ' ج.م) في الحقول</button>';
+    }
+    return '<div style="display:flex; flex-direction:column; gap:4px;">' +
+        '<div><strong>📊 تقدير الراتب في السوق المصري (AI):</strong> ' +
+        '<span style="color:#c4712b; font-weight:700;">' + monthlyEgp + ' ج.م / شهر</span> · ' +
+        '<span class="text-muted">(' + annualEgp + ' ج.م / سنة)</span></div>' +
+        '<div class="text-muted" style="font-size:0.8rem;">النطاق الشهري الواقعي المتوقع: ' + lowEgp + ' – ' + highEgp + ' ج.م شهرياً</div>' +
+        applyBtnHtml +
+        '</div>';
+}
+
+function applySuggestedSalaryRange(mode, minVal, maxVal) {
+    var isEdit = mode === 'edit';
+    var minEl = document.getElementById(isEdit ? 'editSalaryMin' : 'salaryMin');
+    var maxEl = document.getElementById(isEdit ? 'editSalaryMax' : 'salaryMax');
+    if (minEl && minVal > 0) minEl.value = minVal;
+    if (maxEl && maxVal > 0) maxEl.value = maxVal;
+}
+window.applySuggestedSalaryRange = applySuggestedSalaryRange;
+
+function fetchAndRenderSalaryEstimate(params, boxEl, btn, mode) {
+    if (!boxEl) return;
+    if (!params.job_title || !params.job_title.trim()) {
+        boxEl.style.display = 'block';
+        boxEl.innerHTML = '<span style="color: var(--danger);">⚠️ اكتب المسمى الوظيفي أولاً لحساب تقدير الراتب.</span>';
+        return;
+    }
+
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري التقدير...'; }
+
+    var fd = new FormData();
+    fd.append('job_title', params.job_title.trim());
+    fd.append('skills', params.skills || '');
+    fd.append('experience_level', params.experience_level || '');
+    fd.append('job_type', params.job_type || '');
+
+    fetch('/ml/estimate-salary', { method: 'POST', body: fd })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            boxEl.style.display = 'block';
+            if (data && data.success) {
+                boxEl.innerHTML = renderSalaryEstimateHtml(data, mode);
+            } else {
+                boxEl.innerHTML = '<span style="color: var(--danger);">❌ ' + ((data && (data.error || data.message)) || 'تعذر تقدير الراتب حالياً') + '</span>';
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            boxEl.style.display = 'block';
+            boxEl.innerHTML = '<span style="color: var(--danger);">❌ تعذر الاتصال بالسيرفر</span>';
+        });
+}
+
+function requestSalaryEstimate(mode, btn) {
+    var isEdit = mode === 'edit';
+    var titleEl = document.getElementById(isEdit ? 'editJobTitle' : 'jobTitle');
+    var skillsEl = document.getElementById(isEdit ? 'editJobSkills' : 'jobSkills');
+    var expEl = document.getElementById(isEdit ? 'editExpLevel' : 'expLevel');
+    var typeEl = document.getElementById(isEdit ? 'editJobType' : 'jobType');
+    var boxEl = document.getElementById(isEdit ? 'editSalaryEstimateBox' : 'postSalaryEstimateBox');
+
+    fetchAndRenderSalaryEstimate({
+        job_title: titleEl ? titleEl.value : '',
+        skills: skillsEl ? skillsEl.value : '',
+        experience_level: expEl ? expEl.value : '',
+        job_type: typeEl ? typeEl.value : ''
+    }, boxEl, btn, mode);
+}
+
+function requestJobPageSalaryEstimate(btn) {
+    var boxEl = document.getElementById('applySalaryEstimateBox');
+    fetchAndRenderSalaryEstimate({
+        job_title: btn ? (btn.getAttribute('data-title') || '') : '',
+        skills: btn ? (btn.getAttribute('data-skills') || '') : '',
+        experience_level: btn ? (btn.getAttribute('data-level') || '') : '',
+        job_type: btn ? (btn.getAttribute('data-type') || '') : ''
+    }, boxEl, btn, 'apply');
+}
+
+function requestSkillSuggestions(inputId, outputBoxId, btn) {
+    var inputEl = document.getElementById(inputId);
+    var boxEl = document.getElementById(outputBoxId);
+    if (!inputEl || !boxEl) return;
+
+    var rawVal = (inputEl.value || '').trim();
+    if (!rawVal) {
+        boxEl.style.display = 'block';
+        boxEl.innerHTML = '<span style="color: var(--danger); font-size:0.82rem;">⚠️ اكتب مهارة واحدة على الأقل أولاً (مثل Python أو React أو PHP) ليتم اقتراح المهارات المكملة.</span>';
+        return;
+    }
+
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري الاقتراح...'; }
+
+    var fd = new FormData();
+    fd.append('skills', rawVal);
+    fd.append('top_n', '8');
+
+    fetch('/ml/suggest-skills', { method: 'POST', body: fd })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            boxEl.style.display = 'block';
+            boxEl.innerHTML = '';
+
+            if (!data || !data.success) {
+                boxEl.innerHTML = '<span style="color: var(--danger); font-size:0.82rem;">❌ ' + ((data && (data.error || data.message)) || 'تعذر جلب الاقتراحات') + '</span>';
+                return;
+            }
+
+            var list = Array.isArray(data.suggested_skills) ? data.suggested_skills : [];
+            if (list.length === 0) {
+                boxEl.innerHTML = '<span class="text-muted" style="font-size:0.82rem;">لا توجد مهارات مكملة إضافية مقترحة بناءً على المهارات الحالية.</span>';
+                return;
+            }
+
+            var header = document.createElement('div');
+            header.style.cssText = 'font-size:0.8rem; color:var(--text-muted); margin-bottom:6px;';
+            header.textContent = '✨ اضغط على أي مهارة مقترحة لإضافتها (AI Skill Co-occurrence):';
+            boxEl.appendChild(header);
+
+            var wrap = document.createElement('div');
+            wrap.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+            list.forEach(function (skill) {
+                var chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'btn btn-outline btn-sm';
+                chip.style.cssText = 'padding:3px 10px; font-size:0.78rem; border-color:#2563eb; color:#2563eb; border-radius:14px;';
+                chip.textContent = '+ ' + skill;
+                chip.onclick = function () {
+                    var existing = (inputEl.value || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+                    var lowerSet = existing.map(function (s) { return s.toLowerCase(); });
+                    if (lowerSet.indexOf(skill.toLowerCase()) === -1) {
+                        existing.push(skill);
+                        inputEl.value = existing.join(', ');
+                    }
+                    chip.disabled = true;
+                    chip.textContent = '✓ ' + skill;
+                    chip.style.opacity = '0.6';
+                };
+                wrap.appendChild(chip);
+            });
+            boxEl.appendChild(wrap);
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            boxEl.style.display = 'block';
+            boxEl.innerHTML = '<span style="color: var(--danger); font-size:0.82rem;">❌ تعذر الاتصال بالسيرفر</span>';
+        });
+}
+
+window.requestSalaryEstimate = requestSalaryEstimate;
+window.requestJobPageSalaryEstimate = requestJobPageSalaryEstimate;
+window.requestSkillSuggestions = requestSkillSuggestions;
+
+// ===========================
+// ATS CV Builder & Editor
+// ===========================
+function escapeHtmlStr(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderSectionPreviewHtml(title, text) {
+    var val = (text || '').trim();
+    if (!val) return '';
+    var lines = val.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var out = '<div class="cvb-sec-title">' + escapeHtmlStr(title) + '</div>';
+    var inList = false;
+    lines.forEach(function (ln) {
+        if (/^[•\-\*▪●]\s*/.test(ln)) {
+            if (!inList) { out += '<ul>'; inList = true; }
+            out += '<li>' + escapeHtmlStr(ln.replace(/^[•\-\*▪●]\s*/, '')) + '</li>';
+        } else {
+            if (inList) { out += '</ul>'; inList = false; }
+            out += '<div style="margin-bottom:3px;">' + escapeHtmlStr(ln) + '</div>';
+        }
+    });
+    if (inList) out += '</ul>';
+    return out;
+}
+
+function getCvBuilderValues() {
+    var val = function (id) {
+        var el = document.getElementById(id);
+        return el ? el.value.trim() : '';
+    };
+    return {
+        full_name: val('cbFullName'),
+        target_role: val('cbTargetRole'),
+        email: val('cbEmail'),
+        phone: val('cbPhone'),
+        location: val('cbLocation'),
+        linkedin: val('cbLinkedin'),
+        github: val('cbGithub'),
+        portfolio: val('cbPortfolio'),
+        summary: val('cbSummary'),
+        skills: val('cbSkills'),
+        experience: val('cbExperience'),
+        projects: val('cbProjects'),
+        education: val('cbEducation'),
+        certifications: val('cbCertifications'),
+        languages: val('cbLanguages')
+    };
+}
+
+function updateCvBuilderPreview() {
+    var preview = document.getElementById('cvLivePreview');
+    if (!preview) return;
+    var d = getCvBuilderValues();
+
+    var contactParts = [d.email, d.phone, d.location, d.linkedin, d.github, d.portfolio].filter(Boolean);
+    var html = '<h2>' + escapeHtmlStr(d.full_name || 'Your Full Name') + '</h2>';
+    if (d.target_role) {
+        html += '<div class="cvb-role">' + escapeHtmlStr(d.target_role) + '</div>';
+    }
+    if (contactParts.length > 0) {
+        html += '<div class="cvb-contact">' + escapeHtmlStr(contactParts.join('  |  ')) + '</div>';
+    }
+    html += renderSectionPreviewHtml('PROFESSIONAL SUMMARY', d.summary);
+    html += renderSectionPreviewHtml('SKILLS', d.skills);
+    html += renderSectionPreviewHtml('EXPERIENCE', d.experience);
+    html += renderSectionPreviewHtml('PROJECTS', d.projects);
+    html += renderSectionPreviewHtml('EDUCATION', d.education);
+    html += renderSectionPreviewHtml('CERTIFICATIONS', d.certifications);
+    html += renderSectionPreviewHtml('LANGUAGES', d.languages);
+    preview.innerHTML = html;
+
+    var checksEl = document.getElementById('cbLiveAtsChecks');
+    if (checksEl) {
+        var combinedBody = [d.summary, d.experience, d.projects, d.education].join('\n');
+        var hasContact = Boolean(d.email && d.phone && (d.linkedin || d.github));
+        var hasHeaders = Boolean(d.skills && d.education && (d.experience || d.projects));
+        var hasDates = (combinedBody.match(/\b(?:19|20)\d{2}\b|\bpresent\b|\bcurrent\b/gi) || []).length >= 2;
+        var hasBullets = (combinedBody.match(/(?:^|\n)\s*[•\-\*]/g) || []).length >= 2;
+        var hasNumbers = (combinedBody.match(/\d+%|\d+\s*\+|gpa\s*:?\s*\d/gi) || []).length >= 1;
+        var wordCount = [d.full_name, d.target_role, d.summary, d.skills, d.experience, d.projects, d.education, d.certifications].join(' ').trim().split(/\s+/).filter(Boolean).length;
+        var items = [
+            { label: 'تواصل مكتمل (Email + Phone + Link)', ok: hasContact },
+            { label: 'الأقسام الأساسية متوفرة', ok: hasHeaders },
+            { label: 'تواريخ زمنية واضحة', ok: hasDates },
+            { label: 'تنسيق نقاط ( - ) وأرقام إنجازات', ok: hasBullets && hasNumbers },
+            { label: 'تخطيط عمود واحد بدون جداول', ok: true },
+            { label: 'كثافة المحتوى (' + wordCount + ' كلمة)', ok: wordCount >= 120 }
+        ];
+        checksEl.innerHTML = items.map(function (it) {
+            return '<div style="padding:5px 8px; border-radius:6px; border:1px solid ' +
+                (it.ok ? 'rgba(16,185,129,0.35)' : 'rgba(245,158,11,0.35)') +
+                '; background:rgba(255,255,255,0.03);">' +
+                (it.ok ? '✅ ' : '⚠️ ') + escapeHtmlStr(it.label) + '</div>';
+        }).join('');
+    }
+}
+
+function switchCvBuilderMode(mode) {
+    var editPanel = document.getElementById('editExistingCvPanel');
+    var newBtn = document.getElementById('modeNewBtn');
+    var editBtn = document.getElementById('modeEditBtn');
+    var isEdit = mode === 'edit';
+    if (editPanel) editPanel.style.display = isEdit ? 'block' : 'none';
+    if (newBtn) newBtn.className = isEdit ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm';
+    if (editBtn) editBtn.className = isEdit ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
+}
+
+function populateCvBuilderFields(fields) {
+    if (!fields) return;
+    var map = {
+        cbFullName: 'full_name',
+        cbTargetRole: 'target_role',
+        cbEmail: 'email',
+        cbPhone: 'phone',
+        cbLocation: 'location',
+        cbLinkedin: 'linkedin',
+        cbGithub: 'github',
+        cbPortfolio: 'portfolio',
+        cbSummary: 'summary',
+        cbSkills: 'skills',
+        cbExperience: 'experience',
+        cbProjects: 'projects',
+        cbEducation: 'education',
+        cbCertifications: 'certifications',
+        cbLanguages: 'languages'
+    };
+    Object.keys(map).forEach(function (id) {
+        var el = document.getElementById(id);
+        var val = fields[map[id]];
+        if (el && val) el.value = val;
+    });
+    updateCvBuilderPreview();
+}
+
+function runParseCvRequest(formData, statusEl, btn) {
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري الاستيراد...'; }
+    if (statusEl) statusEl.textContent = '⏳ جاري قراءة وتفكيك بيانات السيرة الذاتية...';
+
+    fetch('/cv-builder/parse', { method: 'POST', body: formData })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (data && data.success && data.fields) {
+                populateCvBuilderFields(data.fields);
+                switchCvBuilderMode('edit');
+                var msg = '✅ تم استيراد بيانات السيرة الذاتية بنجاح — يمكنك تعديل أي حقل الآن.';
+                if (data.ats_report && data.ats_report.ats_friendly === false) {
+                    msg += ' (ملاحظة ATS: ' + (data.ats_report.reason || 'يحتاج استكمال بعض العناصر') + ')';
+                }
+                if (statusEl) statusEl.textContent = msg;
+                else alert(msg);
+            } else {
+                var err = (data && (data.message || data.error)) || 'تعذر قراءة الملف';
+                if (statusEl) statusEl.textContent = '❌ ' + err;
+                else alert(err);
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (statusEl) statusEl.textContent = '❌ تعذر الاتصال بالسيرفر';
+        });
+}
+
+function importSavedCvToBuilder(btn) {
+    var fd = new FormData();
+    fd.append('source', 'saved');
+    runParseCvRequest(fd, document.getElementById('importCvStatus'), btn);
+}
+
+function importUploadedCvToBuilder(inputEl) {
+    if (!inputEl || !inputEl.files || !inputEl.files[0]) return;
+    var fd = new FormData();
+    fd.append('source', 'upload');
+    fd.append('cv', inputEl.files[0]);
+    runParseCvRequest(fd, document.getElementById('importCvStatus'), null);
+}
+
+function insertExperienceBulletHint() {
+    var el = document.getElementById('cbExperience');
+    if (!el) return;
+    var snippet = '\n- Developed and optimized ... resulting in 25% faster performance.';
+    el.value = (el.value ? el.value.trimEnd() : 'Role Title at Company (2024 - Present)') + snippet;
+    updateCvBuilderPreview();
+    el.focus();
+}
+
+function fillSampleAtsCv() {
+    populateCvBuilderFields({
+        full_name: document.getElementById('cbFullName').value || 'Ahmed Mohamed Ali',
+        target_role: document.getElementById('cbTargetRole').value || 'Backend PHP & SQL Server Developer',
+        email: document.getElementById('cbEmail').value || 'ahmed.dev@example.com',
+        phone: document.getElementById('cbPhone').value || '+201012345678',
+        location: document.getElementById('cbLocation').value || 'Cairo, Egypt',
+        linkedin: document.getElementById('cbLinkedin').value || 'https://linkedin.com/in/ahmed-dev',
+        github: document.getElementById('cbGithub').value || 'https://github.com/ahmed-dev',
+        summary: 'Backend Software Engineer with 3+ years of experience building scalable REST APIs and SQL Server web applications.',
+        skills: 'PHP, SQL Server, REST API, OOP, MVC, Git, Docker, HTML, CSS',
+        experience: 'Backend Developer at Tech Solutions (2023 - Present)\n- Built and maintained 10+ RESTful APIs using PHP 8 and Microsoft SQL Server.\n- Optimized database indexing and stored procedures, reducing query latency by 40%.\n- Automated deployment workflows and unit tests, improving release reliability by 30%.',
+        projects: 'El-3awatleya AI Job Portal (2025 - 2026)\n- Engineered an integrated recruitment platform connecting PHP 8 with Python ML models.\n- Implemented CV ATS validation and automated matching across 500+ test records.',
+        education: 'B.Sc. in Computer Science, Cairo University (2019 - 2023) | GPA: 3.5',
+        certifications: '- Microsoft SQL Server Database Development (2024)',
+        languages: 'Arabic (Native), English (Fluent)'
+    });
+}
+
+function buildCvFormData(mode, format) {
+    var d = getCvBuilderValues();
+    var fd = new FormData();
+    Object.keys(d).forEach(function (k) { fd.append(k, d[k]); });
+    fd.append('mode', mode);
+    fd.append('format', format);
+    return fd;
+}
+
+function downloadBuiltCv(format, btn) {
+    var statusEl = document.getElementById('cbActionStatus');
+    var form = document.getElementById('cvBuilderForm');
+    if (form && !form.reportValidity()) return;
+
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري التحضير...'; }
+    if (statusEl) statusEl.style.display = 'none';
+
+    fetch('/cv-builder/generate', { method: 'POST', body: buildCvFormData('download', format) })
+        .then(function (res) {
+            if (!res.ok) {
+                return res.json().then(function (j) { throw new Error(j.message || 'تعذر إنشاء الملف'); });
+            }
+            return res.blob();
+        })
+        .then(function (blob) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            var url = window.URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'ATS_CV.' + format;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.background = 'rgba(16,185,129,0.12)';
+                statusEl.style.color = '#10b981';
+                statusEl.textContent = '✅ تم تحميل السيرة الذاتية بصيغة ' + format.toUpperCase() + ' بنجاح.';
+            }
+        })
+        .catch(function (err) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.background = 'rgba(239,68,68,0.12)';
+                statusEl.style.color = '#ef4444';
+                statusEl.textContent = '❌ ' + (err.message || 'تعذر التحميل');
+            }
+        });
+}
+
+function saveBuiltCvToAccount(btn) {
+    var statusEl = document.getElementById('cbActionStatus');
+    var form = document.getElementById('cvBuilderForm');
+    if (form && !form.reportValidity()) return;
+
+    var fmtEl = document.getElementById('cbSaveFormat');
+    var fmt = fmtEl ? fmtEl.value : 'pdf';
+    var origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري الحفظ...'; }
+
+    fetch('/cv-builder/generate', { method: 'POST', body: buildCvFormData('save', fmt) })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (!statusEl) return;
+            statusEl.style.display = 'block';
+            if (data && data.success) {
+                statusEl.style.background = 'rgba(16,185,129,0.12)';
+                statusEl.style.color = '#10b981';
+                statusEl.innerHTML = '✅ ' + escapeHtmlStr(data.message) +
+                    (data.download_url ? ' <a href="' + escapeHtmlStr(data.download_url) + '" target="_blank" style="color:var(--accent); text-decoration:underline; margin-right:6px;">فتح الملف ↗</a>' : '');
+            } else {
+                statusEl.style.background = 'rgba(239,68,68,0.12)';
+                statusEl.style.color = '#ef4444';
+                statusEl.textContent = '❌ ' + ((data && data.message) || 'تعذر الحفظ');
+            }
+        })
+        .catch(function () {
+            if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.background = 'rgba(239,68,68,0.12)';
+                statusEl.style.color = '#ef4444';
+                statusEl.textContent = '❌ تعذر الاتصال بالسيرفر';
+            }
+        });
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    var watchers = document.querySelectorAll('.cb-watch');
+    if (watchers.length > 0) {
+        watchers.forEach(function (el) {
+            el.addEventListener('input', updateCvBuilderPreview);
+        });
+        updateCvBuilderPreview();
+    }
+});
+
+window.switchCvBuilderMode = switchCvBuilderMode;
+window.importSavedCvToBuilder = importSavedCvToBuilder;
+window.importUploadedCvToBuilder = importUploadedCvToBuilder;
+window.insertExperienceBulletHint = insertExperienceBulletHint;
+window.fillSampleAtsCv = fillSampleAtsCv;
+window.downloadBuiltCv = downloadBuiltCv;
+window.saveBuiltCvToAccount = saveBuiltCvToAccount;
+
 
 

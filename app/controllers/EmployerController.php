@@ -266,29 +266,67 @@ class EmployerController
 
         $data = $check['data'];
         $data['employer_notes'] = trim($_POST['employer_notes'] ?? '');
+        $wasRemovedByAdmin = !empty($job['IsRemovedByAdmin']);
 
-        // Resubmit for admin review
-        $res = $this->jobModel->resubmitForReview($jobId, Auth::id(), $data);
+        if ($wasRemovedByAdmin) {
+            // Resubmit removed/pending job for admin review
+            $res = $this->jobModel->resubmitForReview($jobId, Auth::id(), $data);
+            if ($res) {
+                MLService::scanAndSaveJob($jobId);
+                try {
+                    $db = Database::getInstance()->getConnection();
+                    $logStmt = $db->prepare("INSERT INTO ActivityLogs (UserID, Action, EntityType, EntityID, Details, CreatedAt) VALUES (?, 'resubmit_job_review', 'Job', ?, ?, GETDATE())");
+                    $logStmt->execute([Auth::id(), $jobId, "قام صاحب العمل بتعديل وظيفة (#{$jobId}: {$data['title']}) وإعادة إرسالها لمراجعة الإدارة"]);
+                } catch (\Exception $e) {}
 
-        if ($res) {
-            // Re-scan updated job posting with Fake Job AI model
-            MLService::scanAndSaveJob($jobId);
+                echo json_encode([
+                    'success' => true,
+                    'requires_review' => true,
+                    'message' => 'تم حفظ التعديلات وإرسال الوظيفة لإدارة الموقع بنجاح! 🚀 ستتم مراجعتها واعتمادها قريباً.',
+                    'job_id' => $jobId
+                ]);
+            } else {
+                echo json_encode(['success' => false, 'message' => 'حدث خطأ أثناء حفظ التعديلات، يرجى المحاولة لاحقاً']);
+            }
+            return;
+        }
 
-            // Log activity
-            try {
-                $db = Database::getInstance()->getConnection();
-                $logStmt = $db->prepare("INSERT INTO ActivityLogs (UserID, Action, EntityType, EntityID, Details, CreatedAt) VALUES (?, 'resubmit_job_review', 'Job', ?, ?, GETDATE())");
-                $logStmt->execute([Auth::id(), $jobId, "قام صاحب العمل بتعديل وظيفة (#{$jobId}: {$data['title']}) وإعادة إرسالها لمراجعة الإدارة"]);
-            } catch (\Exception $e) {}
+        // Direct update for active / paused / expired jobs
+        $res = $this->jobModel->updateByEmployer($jobId, Auth::id(), $data);
+        if (!$res) {
+            echo json_encode(['success' => false, 'message' => 'حدث خطأ أثناء حفظ التعديلات، يرجى المحاولة لاحقاً']);
+            return;
+        }
+
+        $mlRes = MLService::scanAndSaveJob($jobId);
+        if (!empty($mlRes['is_fraudulent'])) {
+            $db = Database::getInstance()->getConnection();
+            $stmtHold = $db->prepare("
+                UPDATE Jobs
+                SET IsActive = 0,
+                    IsRemovedByAdmin = 1,
+                    AdminReviewStatus = 'pending_review',
+                    AdminRemoveReason = N'تم تحويل الإعلان للمراجعة التلقائية بعد التعديل بواسطة نظام كشف الوظائف الوهمية (AI)'
+                WHERE JobID = ?
+            ");
+            $stmtHold->execute([$jobId]);
 
             echo json_encode([
                 'success' => true,
-                'message' => 'تم حفظ التعديلات وإرسال الوظيفة لإدارة الموقع بنجاح! 🚀 ستتم مراجعتها واعتمادها قريباً.',
+                'requires_review' => true,
+                'ml_flagged' => true,
+                'message' => 'تم حفظ التعديلات وتحويل الإعلان للمراجعة التلقائية للتحقق من المعايير قبل الاستمرار 🛡️',
                 'job_id' => $jobId
             ]);
-        } else {
-            echo json_encode(['success' => false, 'message' => 'حدث خطأ أثناء حفظ التعديلات، يرجى المحاولة لاحقاً']);
+            return;
         }
+
+        echo json_encode([
+            'success' => true,
+            'requires_review' => false,
+            'message' => 'تم حفظ تعديلات الوظيفة وتحديثها بنجاح! ✅',
+            'job_id' => $jobId
+        ]);
     }
 
     /**

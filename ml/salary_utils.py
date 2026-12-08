@@ -167,7 +167,9 @@ def build_features(df: pd.DataFrame, state_whitelist=None) -> pd.DataFrame:
 
     f[TEXT_TITLE] = raw.apply(clean_title, axis=1).values
     # fall back to the last token of location_resolved when `country` is missing
-    loc_country = raw["location_resolved"].astype(str).str.split(",").str[-1].str.strip().replace({"nan": np.nan, "None": np.nan})
+    loc_country = raw["location_resolved"].map(
+        lambda x: str(x).split(",")[-1].strip() if pd.notna(x) and str(x).strip() else np.nan
+    )
     f["country_c"] = raw["country"].fillna(loc_country).map(normalize_country).values
     tmp = raw.assign(country_c=f["country_c"].values)
     f["state"] = tmp.apply(extract_state, axis=1).values
@@ -177,8 +179,8 @@ def build_features(df: pd.DataFrame, state_whitelist=None) -> pd.DataFrame:
     lvl = raw["experience_level"].map(normalize_level)
     f["level"] = lvl.fillna(raw["job_level_normalized"].map(normalize_level)).fillna("unknown").values
 
-    f["emp"] = np.where(raw["employment_type"].fillna("").str.lower().str.contains("part"), "part-time", "full-time")
-    f["work_model"] = (raw["work_model"].fillna("unknown").str.lower().str.strip()
+    f["emp"] = np.where(raw["employment_type"].fillna("").astype(str).str.lower().str.contains("part"), "part-time", "full-time")
+    f["work_model"] = (raw["work_model"].fillna("unknown").astype(str).str.lower().str.strip()
                        .replace({"on_site": "on-site", "onsite": "on-site"}).values)
 
     skills = raw["skills_required"].map(parse_skills)
@@ -188,7 +190,7 @@ def build_features(df: pd.DataFrame, state_whitelist=None) -> pd.DataFrame:
     f["min_years"] = raw["minimum_qualifications"].map(extract_min_years).values
     f["edu"] = raw["education_level"].map(edu_rank).values
     for name, pattern in TITLE_KEYWORDS.items():
-        f[name] = f[TEXT_TITLE].str.contains(pattern, regex=True).astype(int)
+        f[name] = f[TEXT_TITLE].astype(str).str.contains(pattern, regex=True).astype(int)
     return f[FEATURES]
 
 

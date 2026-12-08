@@ -358,7 +358,203 @@ class UserController
     }
 
     /**
-     * Show enhancements page
+     * Show ATS CV Builder & Editor page (replaces old Enhancements page)
+     */
+    public function cvBuilder()
+    {
+        Auth::requireRole('user');
+        $user = $this->userModel->getProfile(Auth::id());
+
+        $db = Database::getInstance()->getConnection();
+        $cvStmt = $db->prepare("SELECT TOP 1 CVID, FileName, FilePath, FileType, UploadedAt FROM CVs WHERE UserID = ? AND IsActive = 1 ORDER BY UploadedAt DESC");
+        $cvStmt->execute([Auth::id()]);
+        $latestCV = $cvStmt->fetch(PDO::FETCH_ASSOC);
+
+        require __DIR__ . '/../views/user/cv-builder.php';
+    }
+
+    /**
+     * Parse saved or uploaded CV into editable ATS CV Builder fields
+     */
+    public function parseCvForBuilder()
+    {
+        Auth::requireRole('user');
+        header('Content-Type: application/json');
+
+        try {
+            $userId = Auth::id();
+            $source = $_POST['source'] ?? 'upload';
+            $tempPath = null;
+            $targetPath = null;
+
+            if ($source === 'saved') {
+                $db = Database::getInstance()->getConnection();
+                $stmt = $db->prepare("SELECT TOP 1 FilePath FROM CVs WHERE UserID = ? AND IsActive = 1 ORDER BY UploadedAt DESC");
+                $stmt->execute([$userId]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                if (!$row || empty($row['FilePath'])) {
+                    echo json_encode(['success' => false, 'message' => 'لا توجد سيرة ذاتية محفوظة في حسابك حالياً']);
+                    return;
+                }
+                $targetPath = $row['FilePath'];
+            } else {
+                if (!isset($_FILES['cv']) || $_FILES['cv']['error'] !== UPLOAD_ERR_OK) {
+                    echo json_encode(['success' => false, 'message' => 'برجاء اختيار ملف سيرة ذاتية (PDF أو DOCX)']);
+                    return;
+                }
+                $file = $_FILES['cv'];
+                $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+                if (!in_array($ext, ['pdf', 'docx'], true)) {
+                    echo json_encode(['success' => false, 'message' => 'الصيغ المدعومة للاستيراد والتعديل هي PDF و DOCX فقط']);
+                    return;
+                }
+                $tempPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cv_parse_' . $userId . '_' . time() . '.' . $ext;
+                if (!move_uploaded_file($file['tmp_name'], $tempPath)) {
+                    echo json_encode(['success' => false, 'message' => 'تعذر قراءة الملف المرفوع']);
+                    return;
+                }
+                $targetPath = $tempPath;
+            }
+
+            $parsed = MLService::parseCVForBuilder($targetPath);
+            if ($tempPath && file_exists($tempPath)) {
+                @unlink($tempPath);
+            }
+
+            if (empty($parsed['success'])) {
+                echo json_encode([
+                    'success' => false,
+                    'message' => $parsed['error'] ?? 'تعذر استخراج بيانات السيرة الذاتية'
+                ]);
+                return;
+            }
+
+            echo json_encode($parsed, JSON_UNESCAPED_UNICODE);
+        } catch (\Throwable $e) {
+            error_log('parseCvForBuilder error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'حدث خطأ أثناء قراءة السيرة الذاتية']);
+        }
+    }
+
+    /**
+     * Generate an ATS-Friendly CV in Word (.docx) or PDF (.pdf), either download or save to account
+     */
+    public function generateCvBuilder()
+    {
+        Auth::requireRole('user');
+
+        try {
+            $userId = Auth::id();
+            $format = strtolower(trim($_POST['format'] ?? 'pdf')) === 'docx' ? 'docx' : 'pdf';
+            $mode = ($_POST['mode'] ?? 'download') === 'save' ? 'save' : 'download';
+
+            $cvData = [
+                'full_name'      => trim($_POST['full_name'] ?? ''),
+                'target_role'    => trim($_POST['target_role'] ?? ''),
+                'email'          => trim($_POST['email'] ?? ''),
+                'phone'          => trim($_POST['phone'] ?? ''),
+                'location'       => trim($_POST['location'] ?? ''),
+                'linkedin'       => trim($_POST['linkedin'] ?? ''),
+                'github'         => trim($_POST['github'] ?? ''),
+                'portfolio'      => trim($_POST['portfolio'] ?? ''),
+                'summary'        => trim($_POST['summary'] ?? ''),
+                'skills'         => trim($_POST['skills'] ?? ''),
+                'experience'     => trim($_POST['experience'] ?? ''),
+                'projects'       => trim($_POST['projects'] ?? ''),
+                'education'      => trim($_POST['education'] ?? ''),
+                'certifications' => trim($_POST['certifications'] ?? ''),
+                'languages'      => trim($_POST['languages'] ?? ''),
+            ];
+
+            if ($cvData['full_name'] === '' || $cvData['email'] === '' || $cvData['skills'] === '' || $cvData['education'] === '' || ($cvData['experience'] === '' && $cvData['projects'] === '')) {
+                header('Content-Type: application/json');
+                http_response_code(422);
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'يرجى استكمال الحقول الأساسية (الاسم، البريد، المهارات، التعليم، والخبرات أو المشاريع).'
+                ]);
+                return;
+            }
+
+            $fileName = 'cv_' . $userId . '_' . time() . '.' . $format;
+            if ($mode === 'save') {
+                $uploadDir = __DIR__ . '/../../public/uploads/cvs/';
+                if (!is_dir($uploadDir)) {
+                    mkdir($uploadDir, 0777, true);
+                }
+                $destPath = $uploadDir . $fileName;
+            } else {
+                $destPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ats_' . $fileName;
+            }
+
+            $genRes = MLService::generateATSCV($cvData, $destPath, $format);
+            if (empty($genRes['success']) || !file_exists($destPath)) {
+                @unlink($destPath);
+                header('Content-Type: application/json');
+                http_response_code(422);
+                echo json_encode([
+                    'success' => false,
+                    'message' => $genRes['error'] ?? 'تعذر إنشاء ملف السيرة الذاتية'
+                ]);
+                return;
+            }
+
+            if ($mode === 'save') {
+                $db = Database::getInstance()->getConnection();
+                $safeTitleName = preg_replace('/[^A-Za-z0-9_\-]+/', '_', $cvData['full_name']);
+                $displayFileName = 'ATS_CV_' . trim($safeTitleName, '_') . '.' . $format;
+                if ($displayFileName === 'ATS_CV_.' . $format) {
+                    $displayFileName = 'ATS_CV.' . $format;
+                }
+
+                $cvStmt = $db->prepare("
+                    INSERT INTO CVs (UserID, FileName, FilePath, FileSize, FileType, IsActive, UploadedAt)
+                    VALUES (?, ?, ?, ?, ?, 1, GETDATE())
+                ");
+                $cvStmt->execute([$userId, $displayFileName, $destPath, (int) filesize($destPath), $format]);
+
+                MLService::segmentAndSaveCandidate($userId, $destPath);
+
+                try {
+                    $logStmt = $db->prepare("INSERT INTO ActivityLogs (UserID, Action, EntityType, EntityID, Details, CreatedAt) VALUES (?, 'build_ats_cv', 'CV', ?, ?, GETDATE())");
+                    $logStmt->execute([$userId, (int) $db->lastInsertId(), "إنشاء وحفظ سيرة ذاتية متوافقة مع ATS بصيغة " . strtoupper($format)]);
+                } catch (\Throwable $e) {}
+
+                header('Content-Type: application/json');
+                echo json_encode([
+                    'success'      => true,
+                    'message'      => 'تم إنشاء السيرة الذاتية وحفظها كـ CV أساسي في حسابك بنجاح! 🎉',
+                    'download_url' => '/public/uploads/cvs/' . $fileName,
+                    'file_name'    => $displayFileName,
+                    'ats_report'   => $genRes['ats_report'] ?? null,
+                ], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            // Direct download mode
+            $safeDownloadName = preg_replace('/[^A-Za-z0-9_\-]+/', '_', $cvData['full_name']);
+            $downloadName = ($safeDownloadName ? trim($safeDownloadName, '_') . '_' : '') . 'ATS_CV.' . $format;
+            $mime = $format === 'docx'
+                ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                : 'application/pdf';
+
+            header('Content-Type: ' . $mime);
+            header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+            header('Content-Length: ' . filesize($destPath));
+            header('Cache-Control: no-store, no-cache');
+            readfile($destPath);
+            @unlink($destPath);
+        } catch (\Throwable $e) {
+            error_log('generateCvBuilder error: ' . $e->getMessage());
+            header('Content-Type: application/json');
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'حدث خطأ أثناء إنشاء السيرة الذاتية']);
+        }
+    }
+
+    /**
+     * Legacy enhancements view handler (kept for backward compatibility)
      */
     public function enhancements()
     {
@@ -544,6 +740,16 @@ class UserController
         $requestId = $db->lastInsertId();
 
         $suggestions = $mlRes['enhancements'] ?? [];
+        if (!empty($mlRes['matched_skills']) && is_array($mlRes['matched_skills'])) {
+            $relRes = MLService::suggestRelatedSkills($mlRes['matched_skills'], 6);
+            if (!empty($relRes['success']) && !empty($relRes['suggested_skills'])) {
+                $suggestions[] = [
+                    'category' => 'مهارات مكملة مقترحة (AI Skill Co-occurrence)',
+                    'suggestion' => 'بناءً على المهارات الموجودة في سيرتك الذاتية (' . implode('، ', array_slice($mlRes['matched_skills'], 0, 5)) . ')، غالباً ما تقترن في سوق العمل بهذه المهارات: ' . implode('، ', $relRes['suggested_skills']) . '.',
+                    'priority' => 'medium',
+                ];
+            }
+        }
         $resStmt = $db->prepare("
             INSERT INTO EnhancementResults (RequestID, Category, Suggestion, Priority, CreatedAt)
             VALUES (?, ?, ?, ?, GETDATE())

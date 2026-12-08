@@ -197,4 +197,51 @@ class JobController
 
         return ['success' => false, 'message' => 'فشل حفظ ملف السيرة الذاتية على السيرفر'];
     }
+
+    /**
+     * AJAX endpoint: Suggest complementary skills using Skill Co-occurrence Mining.
+     */
+    public function suggestSkillsAjax()
+    {
+        header('Content-Type: application/json');
+        if (!Auth::check()) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'يجب تسجيل الدخول أولاً']);
+            return;
+        }
+
+        $rawSkills = $_POST['skills'] ?? '';
+        $decoded = is_string($rawSkills) ? json_decode($rawSkills, true) : null;
+        $skillsInput = is_array($decoded) ? $decoded : $rawSkills;
+        $topN = isset($_POST['top_n']) ? (int) $_POST['top_n'] : 8;
+
+        $res = MLService::suggestRelatedSkills($skillsInput, $topN);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * AJAX endpoint: Estimate expected salary range using LightGBM Salary Estimator.
+     */
+    public function estimateSalaryAjax()
+    {
+        header('Content-Type: application/json');
+        if (!Auth::check()) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'يجب تسجيل الدخول أولاً']);
+            return;
+        }
+
+        $res = MLService::estimateSalary([
+            'job_title' => $_POST['job_title'] ?? $_POST['title'] ?? '',
+            'skills' => $_POST['skills'] ?? '',
+            'experience_level' => $_POST['experience_level'] ?? '',
+            'years_experience' => $_POST['years_experience'] ?? null,
+            'education' => $_POST['education'] ?? '',
+            'job_type' => $_POST['job_type'] ?? '',
+            'work_model' => $_POST['work_model'] ?? '',
+            'state' => $_POST['state'] ?? '',
+            'country' => $_POST['country'] ?? 'United States',
+        ]);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE);
+    }
 }

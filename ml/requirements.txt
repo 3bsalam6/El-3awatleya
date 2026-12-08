@@ -8,3 +8,5 @@ uvicorn
 pypdf
 python-docx
 mlxtend
+lightgbm
+reportlab

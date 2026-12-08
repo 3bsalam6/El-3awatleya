@@ -187,12 +187,20 @@
                                                     ✏️ تعديل وإعادة الإرسال
                                                 </a>
                                             <?php elseif ($isJobPaused || $isJobExpired): ?>
+                                                <a href="/employer/jobs/edit?id=<?= $j['JobID'] ?>" class="btn btn-outline btn-sm"
+                                                    title="تعديل بيانات الوظيفة">
+                                                    ✏️ تعديل
+                                                </a>
                                                 <button type="button" class="btn btn-primary btn-sm toggle-job-btn"
                                                     onclick="openReopenModal(<?= $j['JobID'] ?>, '<?= htmlspecialchars(addslashes($j['Title'])) ?>', '<?= htmlspecialchars($j['ExpiresAt'] ? date('d/m/Y h:i A', strtotime($j['ExpiresAt'])) : '') ?>', this)"
                                                     data-active="0" data-expired="1" title="تحديد موعد جديد وإعادة فتح التقديم">
                                                     🔄 إعادة فتح التقديم
                                                 </button>
                                             <?php else: ?>
+                                                <a href="/employer/jobs/edit?id=<?= $j['JobID'] ?>" class="btn btn-outline btn-sm"
+                                                    title="تعديل بيانات الوظيفة والمهارات والراتب">
+                                                    ✏️ تعديل
+                                                </a>
                                                 <button type="button" class="btn btn-outline btn-sm toggle-job-btn"
                                                     onclick="toggleEmployerJob(<?= $j['JobID'] ?>, this)" data-active="1"
                                                     style="color: var(--danger); border-color: rgba(239, 68, 68, 0.4);"

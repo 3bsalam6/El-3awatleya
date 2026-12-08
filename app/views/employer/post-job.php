@@ -177,6 +177,14 @@
                         </div>
                     </div>
 
+                    <!-- AI Salary Estimator -->
+                    <div class="form-group" style="margin-top: -6px; margin-bottom: 16px;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="requestSalaryEstimate('post', this)" style="border-color: #c4712b; color: #c4712b; font-weight: 600;">
+                            💰 تقدير الراتب المتوقع في مصر بالـ AI (ج.م)
+                        </button>
+                        <div id="postSalaryEstimateBox" style="display: none; margin-top: 8px; padding: 10px 14px; border-radius: 8px; background: rgba(196, 113, 43, 0.08); border: 1px solid rgba(196, 113, 43, 0.3); font-size: 0.86rem;"></div>
+                    </div>
+
                     <!-- Skills -->
                     <div class="form-group">
                         <label for="jobSkills">المهارات المطلوبة</label>
@@ -187,7 +195,13 @@
                             class="form-control" 
                             placeholder="مثلاً: React, TypeScript, Git (فصل بفاصلة)"
                         >
-                        <small class="text-muted">افصل بين كل مهارة بفاصلة</small>
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px;">
+                            <small class="text-muted">افصل بين كل مهارة بفاصلة</small>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="requestSkillSuggestions('jobSkills', 'postSkillSuggestionsBox', this)" style="border-color: #2563eb; color: #2563eb; font-size: 0.78rem; padding: 4px 10px;">
+                                ✨ اقترح مهارات مكملة بالـ AI
+                            </button>
+                        </div>
+                        <div id="postSkillSuggestionsBox" style="display: none; margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25);"></div>
                     </div>
 
                     <!-- Expiry (Deadline) -->

@@ -32,7 +32,10 @@ $router->get('/jobs', [JobController::class, 'index']);
 $router->get('/jobs/apply', [JobController::class, 'showApply']);
 $router->post('/jobs/apply', [JobController::class, 'apply']);
 $router->get('/my-applications', [UserController::class, 'applications']);
-$router->get('/enhancements', [UserController::class, 'enhancements']);
+$router->get('/cv-builder', [UserController::class, 'cvBuilder']);
+$router->post('/cv-builder/parse', [UserController::class, 'parseCvForBuilder']);
+$router->post('/cv-builder/generate', [UserController::class, 'generateCvBuilder']);
+$router->get('/enhancements', [UserController::class, 'cvBuilder']);
 $router->post('/enhancements', [UserController::class, 'requestEnhancement']);
 $router->get('/settings', [UserController::class, 'settings']);
 $router->post('/settings/profile', [UserController::class, 'updateProfile']);
@@ -44,6 +47,12 @@ $router->post('/settings/otp', [UserController::class, 'toggleOTP']);
 $router->get('/evaluation', [EvaluationController::class, 'showResult']);
 $router->post('/evaluation', [EvaluationController::class, 'evaluate']);
 $router->post('/dashboard/segment', [UserController::class, 'refreshMarketSegment']);
+
+// ===========================
+// Shared AI / ML Utility Routes
+// ===========================
+$router->post('/ml/suggest-skills', [JobController::class, 'suggestSkillsAjax']);
+$router->post('/ml/estimate-salary', [JobController::class, 'estimateSalaryAjax']);
 
 // ===========================
 // Employer Routes

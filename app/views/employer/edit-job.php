@@ -41,11 +41,12 @@
     <main class="main-content">
         <div class="container" style="max-width: 800px;">
 
+            <?php $isUnderAdminReview = !empty($job['IsRemovedByAdmin']); ?>
             <div class="page-header" style="margin-bottom: 20px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                     <div>
-                        <h1 class="page-title">✏️ تعديل الوظيفة وإعادة الإرسال للمراجعة</h1>
-                        <p class="page-subtitle">عدّل بيانات الوظيفة، وحدد مدة العرض الجديدة ليتم فحصها واعتمادها من الإدارة</p>
+                        <h1 class="page-title"><?= $isUnderAdminReview ? '✏️ تعديل الوظيفة وإعادة الإرسال للمراجعة' : '✏️ تعديل بيانات الوظيفة' ?></h1>
+                        <p class="page-subtitle"><?= $isUnderAdminReview ? 'عدّل بيانات الوظيفة، وحدد مدة العرض الجديدة ليتم فحصها واعتمادها من الإدارة' : 'حدّث المسمى الوظيفي، الوصف، المهارات، الراتب أو موعد انتهاء التقديم بسهولة' ?></p>
                     </div>
                     <a href="/employer/dashboard" class="btn btn-outline btn-sm">← رجوع للوحة التحكم</a>
                 </div>
@@ -192,6 +193,14 @@
                         </div>
                     </div>
 
+                    <!-- AI Salary Estimator -->
+                    <div class="form-group" style="margin-top: -6px; margin-bottom: 16px;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="requestSalaryEstimate('edit', this)" style="border-color: #c4712b; color: #c4712b; font-weight: 600;">
+                            💰 تقدير الراتب المتوقع في مصر بالـ AI (ج.م)
+                        </button>
+                        <div id="editSalaryEstimateBox" style="display: none; margin-top: 8px; padding: 10px 14px; border-radius: 8px; background: rgba(196, 113, 43, 0.08); border: 1px solid rgba(196, 113, 43, 0.3); font-size: 0.86rem;"></div>
+                    </div>
+
                     <!-- Skills -->
                     <div class="form-group">
                         <label for="editJobSkills" style="font-weight: 600;">المهارات المطلوبة</label>
@@ -203,7 +212,13 @@
                             placeholder="مثلاً: PHP, MySQL, JavaScript, Git (افصل بفاصلة)"
                             value="<?= htmlspecialchars($job['Skills'] ?? '') ?>"
                         >
-                        <small class="text-muted">افصل بين كل مهارة بفاصلة</small>
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px;">
+                            <small class="text-muted">افصل بين كل مهارة بفاصلة</small>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="requestSkillSuggestions('editJobSkills', 'editSkillSuggestionsBox', this)" style="border-color: #2563eb; color: #2563eb; font-size: 0.78rem; padding: 4px 10px;">
+                                ✨ اقترح مهارات مكملة بالـ AI
+                            </button>
+                        </div>
+                        <div id="editSkillSuggestionsBox" style="display: none; margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25);"></div>
                     </div>
 
                     <hr style="margin: 24px 0; border: none; border-top: 1px dashed var(--border-color, #e2e8f0);">
@@ -263,7 +278,7 @@
                     <div style="display: flex; gap: 12px; align-items: center; justify-content: flex-end; flex-wrap: wrap;">
                         <a href="/employer/dashboard" class="btn btn-outline">إلغاء والعودة</a>
                         <button type="submit" class="btn btn-primary" id="saveEditJobBtn" style="min-width: 200px;">
-                            💾 حفظ وإرسال للمراجعة
+                            <?= $isUnderAdminReview ? '💾 حفظ وإرسال للمراجعة' : '💾 حفظ التعديلات' ?>
                         </button>
                     </div>
                 </form>
@@ -278,9 +293,9 @@
 <div class="modal-overlay" id="editSuccessModal" style="display: none; align-items: center; justify-content: center; z-index: 10000;">
     <div class="modal-card" style="max-width: 480px; width: 92%; text-align: center; border-radius: var(--radius-lg); padding: 32px;">
         <div class="modal-icon success" style="font-size: 2.5rem; margin-bottom: 12px;">🎉</div>
-        <h2 style="font-size: 1.3rem; margin-bottom: 8px;">تم إرسال التعديلات بنجاح!</h2>
-        <p class="text-muted" style="font-size: 0.9rem; line-height: 1.6; margin-bottom: 24px;">
-            تم استلام تعديلات الوظيفة وتحديد مدة العرض المقترحة. الوظيفة الآن قيد مراجعة إدارة المنصة وسيتم إشعارك فور تفعيلها.
+        <h2 style="font-size: 1.3rem; margin-bottom: 8px;" id="editSuccessTitle">تم حفظ التعديلات بنجاح!</h2>
+        <p class="text-muted" id="editSuccessMessage" style="font-size: 0.9rem; line-height: 1.6; margin-bottom: 24px;">
+            تم حفظ تعديلات الوظيفة وتحديثها بنجاح.
         </p>
         <div style="display: flex; gap: 10px; justify-content: center;">
             <a href="/employer/dashboard" class="btn btn-primary">العودة إلى لوحة التحكم</a>
@@ -377,6 +392,14 @@ function submitEditJobForm(e) {
         if (data.success) {
             var modal = document.getElementById('editSuccessModal');
             if (modal) {
+                var msgEl = document.getElementById('editSuccessMessage');
+                var titleEl = document.getElementById('editSuccessTitle');
+                if (titleEl) {
+                    titleEl.textContent = data.requires_review ? 'تم إرسال التعديلات للمراجعة!' : 'تم حفظ التعديلات بنجاح!';
+                }
+                if (msgEl && data.message) {
+                    msgEl.textContent = data.message;
+                }
                 modal.style.display = 'flex';
             } else {
                 alert(data.message);

@@ -38,6 +38,7 @@ class EvaluationController
         $courses = [];
         $atsReport = Session::get('last_ats_report');
         $evalMLMeta = Session::get('last_eval_ml_meta');
+        $relatedSkills = [];
 
         if ($evaluation) {
             $evalId = $evaluation['EvaluationID'];
@@ -49,6 +50,26 @@ class EvaluationController
             $cStmt = $this->db->prepare("SELECT * FROM RecommendedCourses WHERE EvaluationID = ?");
             $cStmt->execute([$evalId]);
             $courses = $cStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (!empty($evalMLMeta['related_skills']) && is_array($evalMLMeta['related_skills'])) {
+                $relatedSkills = $evalMLMeta['related_skills'];
+            } else {
+                $seedSkills = [];
+                foreach ($skills as $skRow) {
+                    if ((int)($skRow['ScorePercent'] ?? 0) >= 50) {
+                        $seedSkills[] = $skRow['SkillName'];
+                    }
+                }
+                if (empty($seedSkills) && !empty($skills)) {
+                    $seedSkills = array_column(array_slice($skills, 0, 5), 'SkillName');
+                }
+                if (!empty($seedSkills)) {
+                    $relRes = MLService::suggestRelatedSkills($seedSkills, 8);
+                    if (!empty($relRes['success']) && !empty($relRes['suggested_skills'])) {
+                        $relatedSkills = $relRes['suggested_skills'];
+                    }
+                }
+            }
         }
 
         require __DIR__ . '/../views/evaluation/result.php';
@@ -224,10 +245,20 @@ class EvaluationController
             ]);
         }
 
+        $matchedSkills = $mlEval['matched_skills'] ?? [];
+        $relatedSkills = [];
+        if (!empty($matchedSkills)) {
+            $relRes = MLService::suggestRelatedSkills($matchedSkills, 8);
+            if (!empty($relRes['success']) && !empty($relRes['suggested_skills'])) {
+                $relatedSkills = $relRes['suggested_skills'];
+            }
+        }
+
         Session::set('last_eval_ml_meta', [
             'crawler_info'        => $mlEval['crawler_info'] ?? null,
-            'matched_skills'      => $mlEval['matched_skills'] ?? [],
+            'matched_skills'      => $matchedSkills,
             'missing_skills'      => $mlEval['missing_skills'] ?? [],
+            'related_skills'      => $relatedSkills,
             'cosine_similarity'   => $mlEval['cosine_similarity'] ?? null,
             'predicted_cv_domain' => $mlEval['predicted_cv_domain'] ?? null,
         ]);

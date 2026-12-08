@@ -21,7 +21,7 @@
             <a href="/dashboard" class="nav-link active">لوحة التحكم</a>
             <a href="/jobs" class="nav-link">الوظائف</a>
             <a href="/my-applications" class="nav-link">طلباتي</a>
-            <a href="/enhancements" class="nav-link">تحسين الـ CV</a>
+            <a href="/cv-builder" class="nav-link">اعمل / عدّل CV</a>
         </div>
         <div class="navbar-actions">
             <a href="/settings" class="user-pill">
@@ -215,7 +215,7 @@
                         <div class="form-group mt-2" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 12px 14px;">
                             <strong style="font-size: 0.9rem; color: #10b981; display: block;">🛡️ الفحص الإلزامي للصلاحية والتوافق مع أنظمة الـ ATS</strong>
                             <small class="text-muted" style="display: block; margin-top: 3px; font-size: 0.8rem;">
-                                يشترط قبول السيرة الذاتية أن تكون ملفاً حقيقياً مقروءاً ومتوافقة بنسبة <strong>≥ 70%</strong> مع معايير الـ ATS (عناوين أقسام قياسية، بيانات تواصل كاملة، تواريخ واضحة، أرقام إنجازات، وبدون جداول أو صور معقدة).
+                                يشترط قبول السيرة الذاتية أن تكون ملفاً حقيقياً مقروءاً ومستوفية لمعايير الـ ATS (عناوين أقسام قياسية، بيانات تواصل كاملة، تواريخ واضحة، أرقام إنجازات، وبدون جداول أو صور معقدة).
                             </small>
                         </div>
 

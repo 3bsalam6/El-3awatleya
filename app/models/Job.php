@@ -191,6 +191,34 @@ class Job
     }
 
     /**
+     * Update an existing job directly by employer (keeps current active/paused status)
+     */
+    public function updateByEmployer($jobId, $employerId, $data)
+    {
+        $stmt = $this->db->prepare("
+            UPDATE Jobs SET
+                Title = ?, Description = ?, Requirements = ?, JobType = ?,
+                ExperienceLevel = ?, City = ?, SalaryMin = ?, SalaryMax = ?,
+                Skills = ?, ExpiresAt = ?, UpdatedAt = GETDATE()
+            WHERE JobID = ? AND EmployerID = ?
+        ");
+        return $stmt->execute([
+            $data['title'],
+            $data['description'],
+            $data['requirements'] ?? null,
+            $data['job_type'] ?? 'full-time',
+            $data['experience_level'] ?? 'entry',
+            $data['city'] ?? null,
+            $data['salary_min'] ?: null,
+            $data['salary_max'] ?: null,
+            $data['skills'] ?? null,
+            $data['expires_at'] ?? null,
+            $jobId,
+            $employerId
+        ]);
+    }
+
+    /**
      * Resubmit job for admin review after edit by employer
      */
     public function resubmitForReview($jobId, $employerId, $data)

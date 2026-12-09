@@ -64,6 +64,7 @@ $router->get('/employer/jobs/edit', [EmployerController::class, 'showEditJob']);
 $router->post('/employer/jobs/edit', [EmployerController::class, 'editJob']);
 $router->post('/employer/jobs/toggle', [EmployerController::class, 'toggleJob']);
 $router->get('/employer/applicants', [EmployerController::class, 'applicants']);
+$router->post('/employer/applicants/rank', [EmployerController::class, 'rankApplicants']);
 $router->post('/employer/applicants/status', [EmployerController::class, 'updateApplicationStatus']);
 $router->post('/employer/applicants/bulk-interview', [EmployerController::class, 'bulkScheduleInterview']);
 $router->get('/employer/interview', [EmployerController::class, 'showInterview']);

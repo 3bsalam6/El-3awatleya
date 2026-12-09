@@ -59,6 +59,11 @@ def main():
             )
         elif task == "profiles":
             res = engine.get_cluster_profiles()
+        elif task == "rank_applicants":
+            res = engine.rank_applicants_for_job(
+                job_info=payload.get("job", {}),
+                applicants=payload.get("applicants", []),
+            )
         else:
             res = {"success": False, "error": f"Unknown task: {task}"}
     except Exception as exc:

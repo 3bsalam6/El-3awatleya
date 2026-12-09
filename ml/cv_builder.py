@@ -79,6 +79,7 @@ def parse_cv_to_fields(cv_file_path: str) -> dict:
             "success": False,
             "error": "تعذر استخراج نص واضح من الملف. قد يكون الملف عبارة عن صورة (Scanned PDF).",
         }
+    text = re.sub(r"[\uf020-\uf0ff]", "•", text)
 
     ats_report = engine.validate_cv_document(cv_file_path, require_ats=False)
 

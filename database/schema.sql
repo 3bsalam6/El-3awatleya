@@ -148,6 +148,10 @@ CREATE TABLE JobApplications (
     Status          NVARCHAR(30)    NOT NULL DEFAULT 'pending'
                     CHECK (Status IN ('pending', 'reviewed', 'shortlisted', 'interview', 'accepted', 'rejected')),
     EmployerNotes   NVARCHAR(1000)  NULL,
+    MLMatchScore    FLOAT           NULL,
+    MLSkillsMatchPct INT            NULL,
+    MLMatchDetails  NVARCHAR(1000)  NULL,
+    MLRankedAt      DATETIME2       NULL,
     AppliedAt       DATETIME2       NOT NULL DEFAULT GETDATE(),
     UpdatedAt       DATETIME2       NOT NULL DEFAULT GETDATE(),
 

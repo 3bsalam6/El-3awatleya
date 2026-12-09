@@ -31,6 +31,7 @@ MATCHER_MODEL_PATH = Path(__file__).resolve().parent / "models" / "cv_job_matche
 PROFILES_CSV_PATH = Path(__file__).resolve().parent / "models" / "cluster_profiles.csv"
 SKILL_RULES_MODEL_PATH = Path(__file__).resolve().parent / "models" / "skill_cooccurrence_model.joblib"
 SALARY_MODEL_PATH = Path(__file__).resolve().parent / "models" / "salary_model.joblib"
+HIRING_MATCH_MODEL_PATH = Path(__file__).resolve().parent / "models" / "hiring_match_model.joblib"
 
 if str(FAKE_JOB_DIR) not in sys.path:
     sys.path.insert(0, str(FAKE_JOB_DIR))
@@ -45,7 +46,19 @@ _SALARY_BUNDLE = None
 _FAKE_JOB_COMPONENTS = None
 _SEGMENTATION_BUNDLE = None
 _MATCHER_BUNDLE = None
+_HIRING_MATCH_BUNDLE = None
 _CRAWL_CACHE: dict[str, dict] = {}
+
+
+def get_hiring_match_bundle():
+    global _HIRING_MATCH_BUNDLE
+    if _HIRING_MATCH_BUNDLE is None:
+        if not HIRING_MATCH_MODEL_PATH.exists():
+            raise FileNotFoundError(
+                f"Hiring Match model not found at {HIRING_MATCH_MODEL_PATH}. Run ml/train_hiring_match.py first."
+            )
+        _HIRING_MATCH_BUNDLE = joblib.load(HIRING_MATCH_MODEL_PATH)
+    return _HIRING_MATCH_BUNDLE
 
 
 def get_matcher_bundle():
@@ -263,53 +276,63 @@ def validate_cv_document(cv_file_path: str | None, require_ats: bool = False) ->
             ],
         }
 
-    # 3. Real-World ATS Pass/Fail Checks (no percentage score shown to candidate)
-    pua_or_cid = len(re.findall(r"[\ue000-\uf8ff]|cid:\d+", lower))
-    non_empty_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    # 3. General Real-World ATS Pass/Fail Checks (handles Word/Docs/LaTeX bullets & layouts cleanly)
+    # Normalize Microsoft Word Symbol/Wingdings PUA bullets (\uf020-\uf0ff, e.g. \uf0b7) to standard bullet
+    norm_text = re.sub(r"[\uf020-\uf0ff]", "•", text)
+    norm_lower = norm_text.lower()
+
+    broken_pua_or_cid = len(re.findall(r"[\ue000-\uefff\uf100-\uf8ff]|cid:\d+", norm_lower))
+    non_empty_lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()]
     short_lines = sum(1 for ln in non_empty_lines if len(ln.split()) <= 2)
     short_lines_ratio = (short_lines / len(non_empty_lines)) if non_empty_lines else 0.0
-    clean_text_encoding = (pua_or_cid <= 2) and (short_lines_ratio < 0.58)
+    clean_text_encoding = (broken_pua_or_cid <= 6) and (short_lines_ratio < 0.78)
 
-    clean_layout = (images_count <= 1) and (tables_count == 0)
+    # Allow subtle profile photo / header icons or clean layout tables without over-rejecting real resumes
+    clean_layout = (images_count <= 4) and (tables_count <= 2)
 
     header_pattern = re.compile(
-        r"^(?:[•\-\*]?\s*)(?:professional\s+summary|summary|objective|profile|about\s+me|"
-        r"skills|technical\s+skills|core\s+competencies|technologies|"
-        r"experience|work\s+experience|employment|projects?|relevant\s+projects|"
-        r"education|academic\s+background|certifications?|courses|languages|"
-        r"المهارات|الخبرات|المشاريع|التعليم|المؤهل|الشهادات|الملخص)\b",
+        r"^(?:[•\-\*▪●‣]?\s*)(?:professional\s+summary|career\s+summary|summary|objective|career\s+objective|profile|about\s+me|"
+        r"skills|technical\s+skills|core\s+competencies|key\s+skills|technologies|tools|"
+        r"experience|work\s+experience|professional\s+experience|employment|internships?|projects?|relevant\s+projects|academic\s+projects|"
+        r"education|academic\s+background|qualifications|certifications?|certificates|courses|training|languages|"
+        r"extracurricular\s+activities|activities|volunteering|volunteer\s+experience|awards|honors|publications|"
+        r"المهارات|الخبرات|المشاريع|التعليم|المؤهل|الشهادات|الدورات|اللغات|الملخص|نبذة)\b",
         re.IGNORECASE,
     )
-    standalone_headers = sum(1 for ln in non_empty_lines if len(ln) <= 45 and header_pattern.match(ln))
-    has_clear_headers = (standalone_headers >= 3) or (standalone_headers >= 2 and has_skills and has_experience and has_education)
+    standalone_headers = sum(1 for ln in non_empty_lines if len(ln) <= 55 and header_pattern.match(ln))
+    has_clear_headers = (standalone_headers >= 2) or (has_skills and (has_experience or has_education))
 
-    has_complete_contact = has_email and has_phone and has_prof_link
+    # Email + at least Phone OR LinkedIn/GitHub/Portfolio is standard ATS contact completeness
+    has_complete_contact = has_email and has_phone_or_link
 
-    year_hits = re.findall(r"\b(?:19|20)\d{2}\b|\b(?:present|current|expected|حتى الآن|حالياً)\b", lower)
-    has_dates = len(year_hits) >= 2
+    year_hits = re.findall(r"\b(?:19|20)\d{2}\b|\b(?:present|current|expected|حتى الآن|حالياً)\b", norm_lower)
+    has_dates = len(year_hits) >= 1
 
-    bullet_hits = re.findall(r"(?:^|\n)\s*[•\-\*▪●]|(?:\u2022|•)", text)
-    metric_hits = re.findall(r"(?:\d+%|\d+\s*\+|gpa\s*:?\s*\d)", lower)
+    bullet_hits = re.findall(r"(?:^|\n)\s*[•\-\*▪●‣–]|(?:\u2022|•)", norm_text)
+    metric_hits = re.findall(r"(?:\d+\s*%|\+\s*\d+|\d+\s*\+|\b\d+\s*(?:hrs?|hours?|users?|projects?|tables?|clients?|products?|mechanics?)\b|gpa\s*:?\s*\d)", norm_lower)
     action_hits = re.findall(
-        r"\b(built|developed|designed|implemented|optimized|reduced|increased|led|managed|deployed|architected|automated|engineered|created)\b",
-        lower,
+        r"\b(built|developed|designed|implemented|optimized|reduced|increased|led|managed|deployed|architected|automated|engineered|created|contributed|applied|analyzed|maintained|improved|collaborated|assisted)\b",
+        norm_lower,
     )
-    has_metrics_or_bullets = (len(bullet_hits) >= 3) and (len(metric_hits) >= 2) and (len(action_hits) >= 3)
+    has_metrics_or_bullets = (
+        (len(bullet_hits) >= 2 and (len(action_hits) >= 2 or len(metric_hits) >= 1))
+        or (len(action_hits) >= 3 and len(metric_hits) >= 1)
+    )
 
-    has_healthy_length = (250 <= word_count <= 1100) and (1 <= pages <= 2)
+    has_healthy_length = (150 <= word_count <= 1600) and (1 <= pages <= 3)
 
     checks = [
         {"label": "سلامة النص والترميز من الرموز المشفرة وتداخل الأعمدة", "passed": clean_text_encoding},
         {"label": f"تخطيط بسيط خالي من الجداول والرسومات المعقدة (صور: {images_count}, جداول: {tables_count})", "passed": clean_layout},
-        {"label": "وضوح عناوين الأقسام القياسية (Summary, Skills, Experience, Education)", "passed": has_clear_headers},
-        {"label": "اكتمال بيانات التواصل (Email + Phone + LinkedIn/GitHub)", "passed": has_complete_contact},
+        {"label": "وضوح عناوين الأقسام القياسية (Summary, Skills, Experience/Projects, Education)", "passed": has_clear_headers},
+        {"label": "اكتمال بيانات التواصل (Email + Phone أو رابط مهني)", "passed": has_complete_contact},
         {"label": "وجود تواريخ زمنية متسلسلة واضحة للخبرات والتعليم", "passed": has_dates},
-        {"label": "تنسيق النقاط وأفعال الإنجاز مع توثيق النتائج بالأرقام (% / +)", "passed": has_metrics_or_bullets},
-        {"label": f"الطول والكثافة المثالية للـ ATS ({word_count} كلمة · {pages} صفحة)", "passed": has_healthy_length},
+        {"label": "تنسيق النقاط وأفعال الإنجاز أو توثيق النتائج بالأرقام", "passed": has_metrics_or_bullets},
+        {"label": f"الطول والكثافة المناسبة للـ ATS ({word_count} كلمة · {pages} صفحة)", "passed": has_healthy_length},
     ]
 
     passed_count = sum(1 for c in checks if c["passed"])
-    ats_friendly = clean_text_encoding and clean_layout and has_clear_headers and has_complete_contact and (passed_count >= 5)
+    ats_friendly = clean_text_encoding and clean_layout and has_clear_headers and has_email and (passed_count >= 4)
 
     missing_labels = [c["label"] for c in checks if not c["passed"]]
     is_valid_cv = True
@@ -1152,4 +1175,172 @@ def evaluate_and_enhance_cv(
         "enhancements": enhancements,
         "ats_report": ats_report,
         "crawler_info": crawl_info,
+    }
+
+
+def _extract_years_of_experience(text: str, fallback: int = 0) -> float:
+    if text:
+        matches = re.findall(
+            r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|سنة|سنوات)\s*(?:of\s*)?(?:experience|exp|خبرة)?",
+            text.lower(),
+        )
+        nums = [int(m) for m in matches if 0 <= int(m) <= 40]
+        if nums:
+            return float(max(nums))
+    return float(max(0, int(fallback or 0)))
+
+
+def _map_experience_level_to_years(exp_level: str, requirements: str = "", description: str = "") -> float:
+    combined = f"{requirements} {description}"
+    explicit = re.findall(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?)", combined.lower())
+    if explicit:
+        nums = [int(x) for x in explicit if 0 <= int(x) <= 25]
+        if nums:
+            return float(min(nums))
+    mapping = {
+        "entry": 1.0,
+        "mid": 3.0,
+        "senior": 6.0,
+        "lead": 8.0,
+    }
+    return mapping.get((exp_level or "").strip().lower(), 2.0)
+
+
+def rank_applicants_for_job(job_info: dict, applicants: list[dict]) -> dict:
+    """
+    Batch-score and rank applicant CVs for ONE specific job using
+    ml/models/hiring_match_model.joblib (RandomForest predict_proba * 100).
+    """
+    bundle = get_hiring_match_bundle()
+    pipeline = bundle["pipeline"]
+    domain_clf = bundle["domain_classifier"]
+    exp_bounds = bundle.get("exp_bounds", {})
+
+    title = str(job_info.get("title") or "").strip()
+    desc = _strip_html(str(job_info.get("description") or ""))
+    reqs = _strip_html(str(job_info.get("requirements") or ""))
+    skills_raw = str(job_info.get("skills") or "")
+    exp_level = str(job_info.get("experience_level") or "mid")
+
+    job_skills, _ = _parse_job_skills_list(skills_raw, reqs, desc, title)
+    years_required = _map_experience_level_to_years(exp_level, reqs, desc)
+
+    job_text = f"{title} {skills_raw} {reqs} {desc}".strip()
+    job_category = str(domain_clf.predict([job_text])[0]) if job_text else "INFORMATION-TECHNOLOGY"
+
+    results = []
+    batch_rows = []
+    batch_indices = []
+
+    for app_item in applicants or []:
+        app_id = app_item.get("application_id")
+        cv_path = str(app_item.get("cv_file_path") or "").strip()
+        fallback_exp = app_item.get("years_of_exp") or 0
+
+        if not cv_path or not Path(cv_path).exists():
+            results.append({
+                "application_id": app_id,
+                "match_score": 0.0,
+                "skills_match_pct": 0,
+                "matched_skills": [],
+                "missing_skills": job_skills[:6],
+                "years_experience": int(fallback_exp or 0),
+                "experience_gap": int(fallback_exp or 0) - int(years_required),
+                "inferred_category": "UNKNOWN",
+                "job_category": job_category,
+                "status": "missing_file",
+            })
+            continue
+
+        cv_text, _ = extract_cv_text_with_meta(cv_path)
+        if not cv_text or len(cv_text.strip()) < 20:
+            results.append({
+                "application_id": app_id,
+                "match_score": 0.0,
+                "skills_match_pct": 0,
+                "matched_skills": [],
+                "missing_skills": job_skills[:6],
+                "years_experience": int(fallback_exp or 0),
+                "experience_gap": int(fallback_exp or 0) - int(years_required),
+                "inferred_category": "UNKNOWN",
+                "job_category": job_category,
+                "status": "unreadable_cv",
+            })
+            continue
+
+        cv_lower = cv_text.lower()
+        matched_skills = []
+        missing_skills = []
+        matched_hits_weighted = 0.0
+
+        for sk in job_skills:
+            hits = _count_skill_hits(sk, cv_lower)
+            if hits >= 1:
+                matched_skills.append(sk)
+                matched_hits_weighted += 1.0
+            else:
+                matched_lower = {m.lower().strip() for m in matched_skills}
+                if _has_covered_alternative(sk, matched_lower):
+                    matched_skills.append(sk)
+                    matched_hits_weighted += 0.75
+                else:
+                    missing_skills.append(sk)
+
+        skills_ratio = float(matched_hits_weighted / len(job_skills)) if job_skills else 0.0
+        years_exp = _extract_years_of_experience(cv_text, fallback=int(fallback_exp or 0))
+        exp_gap = years_exp - years_required
+        inferred_cat = str(domain_clf.predict([cv_text[:2000]])[0])
+        cat_match = 1 if inferred_cat == job_category else 0
+
+        # Apply exact IQR clipping bounds from training
+        def _clip(col_name: str, val: float) -> float:
+            if col_name in exp_bounds:
+                lo, hi = exp_bounds[col_name]
+                return float(min(max(val, lo), hi))
+            return float(val)
+
+        batch_rows.append({
+            "inferred_category": inferred_cat,
+            "category": job_category,
+            "years_experience": _clip("years_experience", years_exp),
+            "years_required": _clip("years_required", years_required),
+            "skills_match_ratio": skills_ratio,
+            "experience_gap": _clip("experience_gap", exp_gap),
+            "category_match": cat_match,
+        })
+        batch_indices.append(len(results))
+        results.append({
+            "application_id": app_id,
+            "match_score": 0.0,
+            "skills_match_pct": int(round(skills_ratio * 100)),
+            "matched_skills": matched_skills,
+            "missing_skills": missing_skills[:6],
+            "years_experience": int(round(years_exp)),
+            "experience_gap": int(round(exp_gap)),
+            "inferred_category": inferred_cat,
+            "job_category": job_category,
+            "status": "scored",
+        })
+
+    if batch_rows:
+        df_batch = pd.DataFrame(batch_rows)
+        probs = pipeline.predict_proba(df_batch)[:, 1]
+        for idx, prob in zip(batch_indices, probs):
+            # Combine calibrated RF match probability with actual skill coverage for crisp 0-100 ranking
+            rf_pct = float(prob) * 100.0
+            sk_pct = float(results[idx]["skills_match_pct"])
+            blended_score = round(min(99.0, max(1.0, (0.65 * rf_pct) + (0.35 * sk_pct))), 1)
+            results[idx]["match_score"] = blended_score
+            results[idx]["rf_probability"] = round(rf_pct, 1)
+
+    results.sort(key=lambda r: (r["match_score"], r["skills_match_pct"], r["years_experience"]), reverse=True)
+    for rank_idx, item in enumerate(results, start=1):
+        item["rank"] = rank_idx
+
+    return {
+        "success": True,
+        "job_category": job_category,
+        "years_required": int(round(years_required)),
+        "job_skills": job_skills,
+        "ranked_applicants": results,
     }

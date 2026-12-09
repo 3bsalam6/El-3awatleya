@@ -2703,5 +2703,211 @@ a.user-pill.active-pill {
     box-shadow: 0 0 0 2px var(--accent);
 }
 
+/* ===================================
+   PRINT STYLES (Evaluation & Reports)
+   =================================== */
+
+.print-only {
+    display: none;
+}
+
+@media print {
+    @page {
+        size: A4;
+        margin: 10mm 12mm;
+    }
+
+    * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    html, body {
+        background: #ffffff !important;
+        color: #111827 !important;
+        font-size: 12px !important;
+        line-height: 1.45 !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .navbar,
+    .no-print,
+    .btn,
+    .btn-ghost {
+        display: none !important;
+    }
+
+    .print-only {
+        display: flex !important;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 8px;
+        margin-bottom: 12px;
+        border-bottom: 1.5px solid #d1d5db;
+        font-size: 0.85rem;
+        color: #374151;
+    }
+
+    .app-layout {
+        display: block !important;
+        min-height: auto !important;
+    }
+
+    .main-content {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
+    .container {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .eval-header {
+        margin-bottom: 14px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .eval-score {
+        width: 96px !important;
+        height: 96px !important;
+        margin-bottom: 8px !important;
+    }
+
+    .score-number {
+        font-size: 1.65rem !important;
+    }
+
+    .eval-verdict {
+        font-size: 1rem !important;
+        margin-bottom: 4px !important;
+    }
+
+    .eval-summary {
+        font-size: 0.82rem !important;
+        max-width: 100% !important;
+    }
+
+    /* Break outer grid into block flow so cards never misalign or clip across pages */
+    .dashboard-grid {
+        display: block !important;
+    }
+
+    .dashboard-grid > .card {
+        display: block !important;
+        width: 100% !important;
+        margin-bottom: 12px !important;
+        padding: 14px 16px !important;
+        box-shadow: none !important;
+        border-radius: 10px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .dashboard-grid > .card.courses-section {
+        break-inside: auto;
+        page-break-inside: auto;
+    }
+
+    .courses-header {
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+
+    .card-title {
+        font-size: 1rem !important;
+        margin-bottom: 4px !important;
+    }
+
+    .card-desc {
+        font-size: 0.78rem !important;
+        margin-bottom: 10px !important;
+    }
+
+    .skills-section {
+        margin-bottom: 4px !important;
+    }
+
+    .skill-item {
+        padding: 6px 0 !important;
+        gap: 10px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .skill-name {
+        min-width: 110px !important;
+        font-size: 0.82rem !important;
+    }
+
+    .skill-bar-wrapper {
+        height: 10px !important;
+        background: #e5e7eb !important;
+        border: 1px solid #d1d5db !important;
+    }
+
+    .skill-bar {
+        background: #c4712b !important;
+        transition: none !important;
+    }
+
+    .skill-bar.high {
+        background: #4a8c5c !important;
+    }
+
+    .skill-bar.mid {
+        background: #c49a2b !important;
+    }
+
+    .skill-bar.low {
+        background: #a83232 !important;
+    }
+
+    .rec-item {
+        padding: 8px 10px !important;
+        margin-bottom: 6px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .rec-content h4 {
+        font-size: 0.85rem !important;
+        margin-bottom: 2px !important;
+    }
+
+    .rec-content p {
+        font-size: 0.78rem !important;
+        line-height: 1.4 !important;
+    }
+
+    .courses-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 10px !important;
+    }
+
+    .course-card {
+        padding: 10px 12px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .course-card p {
+        font-size: 0.76rem !important;
+        margin-bottom: 0 !important;
+    }
+
+    .course-card a {
+        color: #1f2937 !important;
+        text-decoration: underline !important;
+    }
+}
+
+
 
 

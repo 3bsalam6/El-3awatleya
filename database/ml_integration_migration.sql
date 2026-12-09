@@ -23,3 +23,13 @@ BEGIN
         MLSegmentedAt DATETIME2 NULL;
 END
 GO
+
+IF COL_LENGTH('JobApplications', 'MLMatchScore') IS NULL
+BEGIN
+    ALTER TABLE JobApplications ADD
+        MLMatchScore FLOAT NULL,
+        MLSkillsMatchPct INT NULL,
+        MLMatchDetails NVARCHAR(1000) NULL,
+        MLRankedAt DATETIME2 NULL;
+END
+GO

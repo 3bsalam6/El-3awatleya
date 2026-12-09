@@ -85,10 +85,46 @@ class Application
                 ORDER BY i.InterviewDate DESC, i.InterviewID DESC
             ) iv
             WHERE ja.JobID = ?
-            ORDER BY ja.AppliedAt DESC
+            ORDER BY CASE WHEN ja.MLMatchScore IS NULL THEN 1 ELSE 0 END ASC,
+                     ja.MLMatchScore DESC,
+                     ja.AppliedAt DESC
         ");
         $stmt->execute([$jobId]);
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Persist batch AI hiring-match scores for a job's applicants.
+     */
+    public function saveMatchScores(array $rankedItems)
+    {
+        if (empty($rankedItems)) {
+            return;
+        }
+        $stmt = $this->db->prepare("
+            UPDATE JobApplications
+            SET MLMatchScore = ?, MLSkillsMatchPct = ?, MLMatchDetails = ?, MLRankedAt = GETDATE()
+            WHERE ApplicationID = ?
+        ");
+        foreach ($rankedItems as $item) {
+            if (empty($item['application_id'])) {
+                continue;
+            }
+            $details = json_encode([
+                'matched_skills' => array_values($item['matched_skills'] ?? []),
+                'missing_skills' => array_values($item['missing_skills'] ?? []),
+                'years_experience' => (int) ($item['years_experience'] ?? 0),
+                'experience_gap' => (int) ($item['experience_gap'] ?? 0),
+                'status' => $item['status'] ?? 'scored',
+            ], JSON_UNESCAPED_UNICODE);
+
+            $stmt->execute([
+                (float) ($item['match_score'] ?? 0),
+                (int) ($item['skills_match_pct'] ?? 0),
+                $details,
+                (int) $item['application_id'],
+            ]);
+        }
     }
 
     /**

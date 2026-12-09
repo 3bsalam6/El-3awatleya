@@ -53,6 +53,10 @@
             $countPending = count(array_filter($applications ?? [], fn($x) => ($x['Status'] ?? '') === 'pending'));
             $countInterview = count(array_filter($applications ?? [], fn($x) => in_array($x['Status'] ?? '', ['interview', 'accepted'])));
             $countRejected = count(array_filter($applications ?? [], fn($x) => ($x['Status'] ?? '') === 'rejected'));
+
+            $hasSelectedJob = !empty($jobId) && !empty($job);
+            $rankedCount = $hasSelectedJob ? count(array_filter($applications ?? [], fn($x) => isset($x['MLMatchScore']) && $x['MLMatchScore'] !== null)) : 0;
+            $unscoredCount = $hasSelectedJob ? ($countAll - $rankedCount) : 0;
             ?>
 
             <!-- Filters Bar -->
@@ -108,6 +112,52 @@
                 </div>
             </div>
 
+            <!-- AI CV Ranking Guard / Controls -->
+            <?php if (!$hasSelectedJob): ?>
+                <div class="card mb-3" style="padding: 16px 20px; background: rgba(245, 158, 11, 0.08); border: 1.5px solid rgba(245, 158, 11, 0.35); border-radius: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <strong style="color: #f59e0b; font-size: 0.95rem;">🤖 الترتيب الذكي للسير الذاتية (AI Candidate Ranking)</strong>
+                        <p class="text-muted" style="margin: 4px 0 0; font-size: 0.85rem;">
+                            أنت تتصفح الآن <strong>كل الوظائف معاً (غير مرتب)</strong>. اختر وظيفة محددة من القائمة بالأعلى لتفعيل فحص الـ CVs وترتيب المتقدمين من الأعلى للأقل دون خلط التخصصات.
+                        </p>
+                    </div>
+                    <?php if (!empty($jobs)): ?>
+                        <button type="button" class="btn btn-outline btn-sm" style="border-color: #f59e0b; color: #f59e0b; font-weight: 700;" onclick="document.getElementById('filterJob').focus();">
+                            ⬇️ اختر وظيفة للترتيب
+                        </button>
+                    <?php endif; ?>
+                </div>
+            <?php else: ?>
+                <div class="card mb-3" style="padding: 14px 20px; background: rgba(16, 185, 129, 0.07); border: 1.5px solid rgba(16, 185, 129, 0.32); border-radius: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <strong style="color: #10b981; font-size: 0.95rem;">🤖 الترتيب الذكي للمتقدمين — <?= htmlspecialchars($job['Title']) ?></strong>
+                        <p class="text-muted" style="margin: 4px 0 0; font-size: 0.84rem;" id="aiRankStatusText">
+                            <?php if ($countAll === 0): ?>
+                                لا يوجد متقدمين على هذه الوظيفة حتى الآن.
+                            <?php elseif ($unscoredCount === 0): ?>
+                                جميع المتقدمين (<?= $rankedCount ?>) تم فحصهم وترتيبهم تنازلياً حسب درجة الملاءمة (محفوظ في قاعدة البيانات).
+                            <?php elseif ($rankedCount > 0): ?>
+                                تم ترتيب <?= $rankedCount ?> متقدم، ويوجد <strong><?= $unscoredCount ?> متقدم جديد</strong> بانتظار الفحص.
+                            <?php else: ?>
+                                يوجد <strong><?= $countAll ?> سيرة ذاتية</strong> جاهزة للفحص والترتيب التلقائي من الأعلى ملاءمة للأقل.
+                            <?php endif; ?>
+                        </p>
+                    </div>
+                    <?php if ($countAll > 0): ?>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-primary btn-sm" id="aiRankBtn" onclick="runAiApplicantRanking(<?= (int)$job['JobID'] ?>, false)" style="background: #10b981; border-color: #10b981; font-weight: 700;">
+                                <?= $unscoredCount > 0 ? "🤖 فحص وترتيب ({$unscoredCount}) بالـ AI" : "✅ مرتب بالـ AI" ?>
+                            </button>
+                            <?php if ($rankedCount > 0): ?>
+                                <button type="button" class="btn btn-outline btn-sm" id="aiRescanBtn" onclick="runAiApplicantRanking(<?= (int)$job['JobID'] ?>, true)" title="إعادة فحص جميع المتقدمين من جديد">
+                                    🔄 إعادة فحص الكل
+                                </button>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
             <!-- Bulk Actions Bar -->
             <div id="bulkActionsToolbar" class="card mb-3" style="display: none; padding: 14px 20px; background: rgba(196, 113, 43, 0.08); border: 1px solid rgba(196, 113, 43, 0.3); border-radius: 10px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
@@ -160,7 +210,18 @@
                         'rejected' => '❌ مرفوض'
                     ];
                     ?>
-                    <?php foreach ($applications as $a): ?>
+                    <?php
+                    $rankPos = 0;
+                    foreach ($applications as $a):
+                        $hasScore = $hasSelectedJob && isset($a['MLMatchScore']) && $a['MLMatchScore'] !== null;
+                        $matchScore = $hasScore ? (float)$a['MLMatchScore'] : null;
+                        $matchDetails = !empty($a['MLMatchDetails']) ? json_decode($a['MLMatchDetails'], true) : [];
+                        if ($hasScore) {
+                            $rankPos++;
+                        }
+                        $scoreColor = ($matchScore >= 70) ? '#10b981' : (($matchScore >= 50) ? '#f59e0b' : '#ef4444');
+                        $scoreBg = ($matchScore >= 70) ? 'rgba(16, 185, 129, 0.14)' : (($matchScore >= 50) ? 'rgba(245, 158, 11, 0.14)' : 'rgba(239, 68, 68, 0.14)');
+                    ?>
                         <div class="applicant-card" id="applicant-card-<?= $a['ApplicationID'] ?>" data-app-id="<?= $a['ApplicationID'] ?>" data-status="<?= htmlspecialchars($a['Status'] ?? 'pending') ?>" data-segment-id="<?= isset($a['MLSegmentID']) && $a['MLSegmentID'] !== null ? (int)$a['MLSegmentID'] : '' ?>">
                             <div class="applicant-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
                                 <div style="display: flex; align-items: center; gap: 12px;">
@@ -190,12 +251,52 @@
                                         </div>
                                     </div>
                                 </div>
-                                <span class="status-badge <?= $statusClasses[$a['Status'] ?? 'pending'] ?? 'status-pending' ?>">
-                                    <?= $statusLabels[$a['Status'] ?? 'pending'] ?? $a['Status'] ?>
-                                </span>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+                                    <?php if ($hasSelectedJob): ?>
+                                        <?php if ($hasScore): ?>
+                                            <span class="badge" style="background: <?= $rankPos <= 3 ? '#c4712b' : '#334155' ?>; color: #fff; padding: 4px 10px; border-radius: 14px; font-size: 0.78rem; font-weight: 800;">
+                                                الترتيب #<?= $rankPos ?>
+                                            </span>
+                                            <span class="badge" style="background: <?= $scoreBg ?>; color: <?= $scoreColor ?>; border: 1px solid <?= $scoreColor ?>; padding: 4px 11px; border-radius: 14px; font-size: 0.82rem; font-weight: 800;">
+                                                🤖 <?= number_format($matchScore, 1) ?>% مطابقة
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="badge" style="background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); padding: 4px 10px; border-radius: 14px; font-size: 0.76rem;">
+                                                ⏳ لم يُفحص بالـ AI بعد
+                                            </span>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                    <span class="status-badge <?= $statusClasses[$a['Status'] ?? 'pending'] ?? 'status-pending' ?>">
+                                        <?= $statusLabels[$a['Status'] ?? 'pending'] ?? $a['Status'] ?>
+                                    </span>
+                                </div>
                             </div>
 
                             <div class="applicant-details">
+                                <?php if ($hasScore && is_array($matchDetails)): ?>
+                                    <div style="margin-bottom: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-light); font-size: 0.82rem;">
+                                        <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-bottom: <?= !empty($matchDetails['matched_skills']) || !empty($matchDetails['missing_skills']) ? '6px' : '0' ?>;">
+                                            <span><strong>تطابق المهارات:</strong> <?= (int)($a['MLSkillsMatchPct'] ?? 0) ?>%</span>
+                                            <span><strong>سنوات الخبرة بالـ CV:</strong> <?= (int)($matchDetails['years_experience'] ?? 0) ?> سنة</span>
+                                        </div>
+                                        <?php if (!empty($matchDetails['matched_skills'])): ?>
+                                            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px;">
+                                                <span class="text-muted">مهارات متطابقة:</span>
+                                                <?php foreach (array_slice($matchDetails['matched_skills'], 0, 6) as $msk): ?>
+                                                    <span style="background: rgba(16, 185, 129, 0.14); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); padding: 1px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: 600;">✓ <?= htmlspecialchars($msk) ?></span>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($matchDetails['missing_skills'])): ?>
+                                            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px;">
+                                                <span class="text-muted">مهارات ناقصة:</span>
+                                                <?php foreach (array_slice($matchDetails['missing_skills'], 0, 5) as $xsk): ?>
+                                                    <span style="background: rgba(239, 68, 68, 0.1); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.25); padding: 1px 8px; border-radius: 10px; font-size: 0.75rem;">✕ <?= htmlspecialchars($xsk) ?></span>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <?php if (!empty($a['CVFile'])): ?>
                                     <div class="applicant-cv-preview">
                                         <span>📄</span>
@@ -361,5 +462,42 @@
 </div>
 
 <script src="/public/js/app.js?v=<?= time() ?>"></script>
+<script>
+async function runAiApplicantRanking(jobId, forceRescan) {
+    const btn = document.getElementById('aiRankBtn');
+    const rescanBtn = document.getElementById('aiRescanBtn');
+    const statusText = document.getElementById('aiRankStatusText');
+    if (btn) btn.disabled = true;
+    if (rescanBtn) rescanBtn.disabled = true;
+    if (statusText) statusText.textContent = '⏳ جاري فحص السير الذاتية وحساب درجات الملاءمة بالذكاء الاصطناعي...';
+
+    try {
+        const body = new URLSearchParams({ job_id: String(jobId), force: forceRescan ? '1' : '0' });
+        const resp = await fetch('/employer/applicants/rank', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString()
+        });
+        const data = await resp.json();
+        if (!data.success) {
+            alert(data.message || 'تعذر ترتيب المتقدمين حالياً.');
+            if (btn) btn.disabled = false;
+            if (rescanBtn) rescanBtn.disabled = false;
+            return;
+        }
+        if (data.cached && !forceRescan) {
+            if (statusText) statusText.textContent = data.message;
+            if (btn) btn.disabled = false;
+            if (rescanBtn) rescanBtn.disabled = false;
+            return;
+        }
+        window.location.reload();
+    } catch (err) {
+        alert('حدث خطأ أثناء الاتصال بخدمة الترتيب الذكي.');
+        if (btn) btn.disabled = false;
+        if (rescanBtn) rescanBtn.disabled = false;
+    }
+}
+</script>
 </body>
 </html>

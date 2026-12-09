@@ -82,6 +82,11 @@ class GenerateCVRequest(BaseModel):
     file_format: str = "pdf"
 
 
+class RankApplicantsRequest(BaseModel):
+    job: dict = {}
+    applicants: list[dict] = []
+
+
 @app.on_event("startup")
 def warm_models():
     engine.get_fake_job_components()
@@ -89,6 +94,7 @@ def warm_models():
     engine.get_matcher_bundle()
     engine.get_skill_rules_bundle()
     engine.get_salary_bundle()
+    engine.get_hiring_match_bundle()
 
 
 @app.get("/health")
@@ -101,6 +107,7 @@ def health():
             "cv_job_matcher_enhancer",
             "skill_cooccurrence_mining",
             "salary_estimator_lightgbm",
+            "hiring_match_ranker_rf",
         ],
     }
 
@@ -164,3 +171,8 @@ def evaluate_cv_job(req: EvaluateEnhanceCVRequest):
 @app.get("/segmentation/profiles")
 def segmentation_profiles():
     return engine.get_cluster_profiles()
+
+
+@app.post("/predict/rank-applicants")
+def rank_applicants_endpoint(req: RankApplicantsRequest):
+    return engine.rank_applicants_for_job(req.job, req.applicants)

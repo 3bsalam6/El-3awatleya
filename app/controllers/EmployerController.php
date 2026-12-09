@@ -335,6 +335,7 @@ class EmployerController
     public function applicants()
     {
         Auth::requireRole('employer');
+        MLService::ensureSchema();
 
         $user = $this->userModel->getProfile(Auth::id());
         $jobs = $this->jobModel->getByEmployer(Auth::id());
@@ -350,6 +351,81 @@ class EmployerController
         }
 
         require __DIR__ . '/../views/employer/applicants.php';
+    }
+
+    /**
+     * Scan & Rank unscored applicant CVs for ONE specific job using AI (cached in DB).
+     */
+    public function rankApplicants()
+    {
+        Auth::requireRole('employer');
+        MLService::ensureSchema();
+        header('Content-Type: application/json');
+
+        $jobId = (int) ($_POST['job_id'] ?? 0);
+        $forceRescan = !empty($_POST['force']);
+
+        if (!$jobId) {
+            echo json_encode(['success' => false, 'message' => 'لازم تختار وظيفة محددة الأول علشان الترتيب مايتخلطش بين الوظائف.']);
+            return;
+        }
+
+        $job = $this->jobModel->findById($jobId);
+        if (!$job || (int) $job['EmployerID'] !== (int) Auth::id()) {
+            echo json_encode(['success' => false, 'message' => 'الوظيفة غير موجودة أو غير مصرح لك بالوصول لها.']);
+            return;
+        }
+
+        $appModel = new Application();
+        $applications = $appModel->getByJob($jobId);
+        if (empty($applications)) {
+            echo json_encode(['success' => true, 'scanned_count' => 0, 'message' => 'لا يوجد متقدمين لهذه الوظيفة بعد.']);
+            return;
+        }
+
+        $uploadBase = defined('UPLOAD_DIR') ? rtrim(UPLOAD_DIR, '/\\') . DIRECTORY_SEPARATOR . 'cvs' . DIRECTORY_SEPARATOR : __DIR__ . '/../../public/uploads/cvs/';
+        $toScan = [];
+        foreach ($applications as $appRow) {
+            if (!$forceRescan && $appRow['MLMatchScore'] !== null) {
+                continue;
+            }
+            $cvFile = $appRow['CVFile'] ?? '';
+            $cvPath = $cvFile ? realpath($uploadBase . $cvFile) : '';
+            $toScan[] = [
+                'application_id' => (int) $appRow['ApplicationID'],
+                'cv_file_path' => $cvPath ?: '',
+                'years_of_exp' => (int) ($appRow['YearsOfExp'] ?? 0),
+            ];
+        }
+
+        if (empty($toScan)) {
+            echo json_encode([
+                'success' => true,
+                'cached' => true,
+                'scanned_count' => 0,
+                'message' => 'كل المتقدمين لهذه الوظيفة مفحوصين ومرتبين بالفعل من الكاش.'
+            ]);
+            return;
+        }
+
+        $mlRes = MLService::rankApplicantsForJob($job, $toScan);
+        if (empty($mlRes['success']) || empty($mlRes['ranked_applicants'])) {
+            echo json_encode([
+                'success' => false,
+                'message' => $mlRes['error'] ?? 'تعذر تشغيل نموذج ترتيب المتقدمين حالياً.'
+            ]);
+            return;
+        }
+
+        $appModel->saveMatchScores($mlRes['ranked_applicants']);
+
+        echo json_encode([
+            'success' => true,
+            'cached' => false,
+            'scanned_count' => count($toScan),
+            'engine' => $mlRes['engine'] ?? 'python',
+            'message' => 'تم فحص وترتيب ' . count($toScan) . ' سيرة ذاتية بنجاح وحفظ النتائج.'
+        ]);
     }
 
     /**

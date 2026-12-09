@@ -19,7 +19,7 @@ class MLService
      */
     public static function ensureSchema()
     {
-        if (self::$schemaChecked || !empty($_SESSION['_ml_schema_ready'])) {
+        if (self::$schemaChecked || !empty($_SESSION['_ml_schema_v2_ready'])) {
             return;
         }
         self::$schemaChecked = true;
@@ -34,8 +34,12 @@ class MLService
                 IF COL_LENGTH('UserProfiles', 'MLSegmentID') IS NULL
                 ALTER TABLE UserProfiles ADD MLSegmentID INT NULL, MLSegmentName NVARCHAR(150) NULL, MLSegmentDesc NVARCHAR(500) NULL, MLSegmentedAt DATETIME2 NULL;
             ");
+            $db->exec("
+                IF COL_LENGTH('JobApplications', 'MLMatchScore') IS NULL
+                ALTER TABLE JobApplications ADD MLMatchScore FLOAT NULL, MLSkillsMatchPct INT NULL, MLMatchDetails NVARCHAR(1000) NULL, MLRankedAt DATETIME2 NULL;
+            ");
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['_ml_schema_ready'] = true;
+                $_SESSION['_ml_schema_v2_ready'] = true;
             }
         } catch (\Throwable $e) {
             error_log('MLService schema check warning: ' . $e->getMessage());
@@ -636,12 +640,31 @@ class MLService
     }
 
     /**
+     * Batch-score and rank applicant CVs for a single job using hiring_match_model.joblib.
+     */
+    public static function rankApplicantsForJob(array $job, array $applicants)
+    {
+        $payload = [
+            'job' => [
+                'title' => $job['Title'] ?? '',
+                'description' => $job['Description'] ?? '',
+                'requirements' => $job['Requirements'] ?? '',
+                'skills' => $job['Skills'] ?? '',
+                'experience_level' => $job['ExperienceLevel'] ?? 'mid',
+            ],
+            'applicants' => $applicants,
+        ];
+
+        return self::callML('/predict/rank-applicants', 'rank_applicants', $payload, 'POST', 25);
+    }
+
+    /**
      * Call FastAPI microservice first, falling back seamlessly to CLI Python execution.
      */
-    private static function callML($endpoint, $cliTask, array $payload, $method = 'POST')
+    private static function callML($endpoint, $cliTask, array $payload, $method = 'POST', $timeoutSec = 10)
     {
         if (self::isFastApiListening(0.25)) {
-            $httpRes = self::httpRequest($endpoint, $method, $payload, 10);
+            $httpRes = self::httpRequest($endpoint, $method, $payload, $timeoutSec);
             if (is_array($httpRes) && !empty($httpRes['success'])) {
                 $httpRes['engine'] = 'fastapi';
                 return $httpRes;

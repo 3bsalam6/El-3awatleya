@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="العواطلية - نتيجة تقييم سيرتك الذاتية">
     <title>العواطلية - نتيجة التقييم</title>
-    <link rel="stylesheet" href="/public/css/style.css">
+    <link rel="stylesheet" href="/public/css/style.css?v=<?= filemtime(__DIR__ . '/../../../public/css/style.css') ?>">
 </head>
 <body>
 
 <div class="app-layout">
 
     <!-- Navbar -->
-    <nav class="navbar">
+    <nav class="navbar no-print">
         <a href="/dashboard" class="navbar-brand">
             <img src="/public/images/logo.jpg" alt="العواطلية">
             <span>العواطلية</span>
@@ -54,6 +54,15 @@
                     $verdictText = 'تحتاج إلى تطوير وإضافة المزيد من المهارات';
                 }
                 ?>
+                <!-- Print Brand Header -->
+                <div class="print-only print-report-header">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img src="/public/images/logo.jpg" alt="العواطلية" style="width: 28px; height: 28px; border-radius: 6px; object-fit: cover;">
+                        <strong>العواطلية — تقرير تقييم السيرة الذاتية</strong>
+                    </div>
+                    <span><?= date('Y-m-d') ?></span>
+                </div>
+
                 <!-- Score Header -->
                 <div class="eval-header">
                     <div class="eval-score <?= $scoreClass ?>" id="scoreCircle">
@@ -239,7 +248,7 @@
                     <?php endif; ?>
 
                     <!-- Action Buttons -->
-                    <div class="card card-full" style="text-align: center; padding: 24px;">
+                    <div class="card card-full no-print" style="text-align: center; padding: 24px;">
                         <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 16px;">
                             عاوز تجرب تاني بعد ما تحسّن الـ CV؟
                         </p>

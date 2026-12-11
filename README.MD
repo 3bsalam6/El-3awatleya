@@ -20,6 +20,19 @@ The platform combines a custom **PHP 8 MVC** web application, **SQL Server** rel
 
 ---
 
+## Team & Assigned Responsibilities
+
+| Team Member | Assigned Responsibilities |
+| :--- | :--- |
+| **Ahmed Mohamed Abdelsalam Mohamed** | Team Leader, Frontend, Backend, FastAPI Integration, CV Evaluation Model, Technical Documentation and Project Presentation |
+| **Lujain Sherif Hussein Abdo** | Candidate Segmentation Model, Technical Documentation, Project Presentation (PPT) and Project Infographics |
+| **Nadeen Mohamed Farid Saleh** | Skills Co-occurrence Mining Model |
+| **Hagar Waheed Ahmed Abdelgayed** | Fake Job & Scam Detection Model |
+| **George Abdelmalak Zakry Abdelmalak** | Salary Estimator Model |
+| **Adam Mohamed Atito** | Hiring Match Prediction Model |
+
+---
+
 ## Key Features
 
 ### Job Seeker (`user`)
@@ -177,13 +190,3 @@ pip install -r ml/requirements.txt
 
 ---
 
-## Team & Assigned Responsibilities
-
-| Team Member | Assigned Responsibilities |
-| :--- | :--- |
-| **Ahmed Mohamed Abdelsalam Mohamed** | Team Leader, Frontend, Backend, FastAPI Integration, CV Evaluation Model and Technical Documentation |
-| **Lujain Sherif Hussein Abdo** | Candidate Segmentation Model, Technical Documentation, Project Presentation (PPT) and Project Infographics |
-| **Nadeen Mohamed Farid Saleh** | Skills Co-occurrence Mining Model |
-| **Hagar Waheed Ahmed Abdelgayed** | Fake Job & Scam Detection Model |
-| **George Abdelmalak Zakry Abdelmalak** | Salary Estimator Model |
-| **Adam Mohamed Atito** | Hiring Match Prediction Model |

@@ -679,6 +679,15 @@ _ROLE_SKILL_HINTS = {
     "finance": ["Financial Analysis", "Accounting", "Excel", "Auditing", "Power BI", "ERP"],
     "hr": ["Recruitment", "HR Operations", "Payroll", "Performance Management", "Communication", "Excel"],
     "human resources": ["Recruitment", "HR Operations", "Payroll", "Performance Management", "Communication", "Leadership"],
+    "embedded": ["Embedded C", "C", "C++", "RTOS", "ARM", "IoT", "Git", "Linux"],
+    "civil engineer": ["AutoCAD", "Structural Analysis", "Project Management", "Communication", "Excel"],
+    "mechanical engineer": ["AutoCAD", "SolidWorks", "Project Management", "Communication", "Excel"],
+    "electrical engineer": ["AutoCAD", "Circuit Design", "MATLAB", "Embedded C", "Project Management"],
+    "video editor": ["Premiere Pro", "After Effects", "Photoshop", "Illustrator", "Storytelling", "Communication"],
+    "doctor": ["Patient Care", "Clinical Diagnosis", "Medical Records", "Communication", "Leadership"],
+    "nurse": ["Patient Care", "Medical Records", "Clinical Support", "Communication", "Leadership"],
+    "lawyer": ["Legal Research", "Contract Drafting", "Compliance", "Negotiation", "Communication"],
+    "teacher": ["Curriculum Design", "Classroom Management", "Communication", "Presentation", "Leadership"],
 }
 
 
@@ -778,17 +787,44 @@ def _extract_skills_from_text(text: str, limit: int = 12) -> list[str]:
     return found
 
 
+def _is_gibberish_role(job_title: str) -> bool:
+    clean = (job_title or "").strip()
+    if len(clean) < 2:
+        return True
+    alpha_chars = re.findall(r"[a-zA-Z\u0600-\u06FF]", clean)
+    if len(alpha_chars) < 2:
+        return True
+    # Reject keyboard mashing / repeated single char (e.g. "aaaa", "xxxxxx")
+    lower = re.sub(r"\s+", "", clean.lower())
+    if len(set(lower)) <= 2 and len(lower) >= 3:
+        return True
+    return False
+
+
 def crawl_job_profile(job_title: str) -> dict:
     """
     Resolve requirements and target skills for a custom ('Other') job title:
-      1. Role-specific domain knowledge hints (exact role match).
-      2. Strictly title-verified live public crawl (Remotive API title-matched + Wikipedia Search API).
-      3. Local ML semantic matching via cv_job_matcher_model.joblib (2,255 resumes).
+      1. Role-specific domain knowledge hints (word-boundary matched).
+      2. Strictly title-verified live public crawl (Remotive API + Wikipedia API when skills exist).
+      3. Local ML semantic matching via cv_job_matcher_model.joblib ONLY above confidence threshold.
+    Returns is_supported_role=False instead of fabricating unrelated IT skills (e.g. Linux for 'singer').
     """
     clean_title = (job_title or "").strip()
     cache_key = clean_title.lower()
     if cache_key in _CRAWL_CACHE:
         return _CRAWL_CACHE[cache_key]
+
+    if _is_gibberish_role(clean_title):
+        return {
+            "job_title": clean_title,
+            "source": "Invalid Role Input",
+            "used_live_crawl": False,
+            "crawled_jobs_count": 0,
+            "inferred_category": "UNSUPPORTED",
+            "is_supported_role": False,
+            "skills": [],
+            "context_text": clean_title,
+        }
 
     bundle = get_matcher_bundle()
     crawled_skills: list[str] = []
@@ -803,17 +839,18 @@ def crawl_job_profile(job_title: str) -> dict:
         and len(t) >= 2
     ]
 
-    # 1. Domain hints matching this role title
+    # 1. Domain hints matching this role title (whole-word/phrase boundary match)
     hint_skills: list[str] = []
-    padded_title = f" {lower_title} "
     for kw, kw_skills in _ROLE_SKILL_HINTS.items():
-        if kw in padded_title or kw in lower_title:
+        kw_clean = kw.strip().lower()
+        pat = r"(?<![a-z0-9])" + re.escape(kw_clean) + r"(?![a-z0-9])"
+        if re.search(pat, lower_title):
             for sk in kw_skills:
                 if sk not in hint_skills:
                     hint_skills.append(sk)
 
     if clean_title:
-        # 2a. Remotive live API with strict title token verification (ignores unrelated generic listings)
+        # 2a. Remotive live API with strict whole-word title token verification
         try:
             url = "https://remotive.com/api/remote-jobs?search=" + urllib.parse.quote(clean_title) + "&limit=20"
             req = urllib.request.Request(url, headers={"User-Agent": "El3awatleya-ML/1.0"})
@@ -823,24 +860,30 @@ def crawl_job_profile(job_title: str) -> dict:
                 matched_jobs = []
                 for jb in jobs:
                     jb_title_low = (jb.get("title") or "").lower()
-                    if title_tokens and any(tok in jb_title_low for tok in title_tokens):
+                    if title_tokens and all(
+                        re.search(r"(?<![a-z0-9])" + re.escape(tok) + r"(?![a-z0-9])", jb_title_low)
+                        for tok in title_tokens
+                    ):
                         matched_jobs.append(jb)
                 if matched_jobs:
-                    crawl_sources.append("Remotive Live Jobs")
-                    crawled_count = len(matched_jobs)
                     sk_counter: Counter[str] = Counter()
+                    temp_texts = []
                     for jb in matched_jobs[:5]:
                         desc = _strip_html(jb.get("description", ""))
                         if desc:
-                            crawled_texts.append(jb.get("title", "") + ": " + desc[:1200])
+                            temp_texts.append(jb.get("title", "") + ": " + desc[:1200])
                             for sk in _extract_skills_from_text(desc, limit=10):
                                 sk_counter[sk] += 1
-                    crawled_skills.extend([k for k, _ in sk_counter.most_common(10)])
+                    if sk_counter:
+                        crawl_sources.append("Remotive Live Jobs")
+                        crawled_count = len(matched_jobs)
+                        crawled_texts.extend(temp_texts)
+                        crawled_skills.extend([k for k, _ in sk_counter.most_common(10)])
         except Exception:
             pass
 
-        # 2b. Wikipedia Search + Summary API (accurate for any specific job like "Game Developer", "Civil Engineer")
-        if not crawled_texts:
+        # 2b. Wikipedia Search + Summary API (only counts if recognized domain skills are extracted)
+        if not crawled_texts and not hint_skills:
             try:
                 search_url = (
                     "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch="
@@ -859,37 +902,50 @@ def crawl_job_profile(job_title: str) -> dict:
                             wdata = json.loads(resp2.read().decode("utf-8", errors="ignore"))
                             extract = (wdata.get("extract") or "").strip()
                             if extract:
-                                crawl_sources.append(f"Wikipedia ({page_title})")
-                                crawled_texts.append(clean_title + ": " + extract[:1200])
-                                crawled_skills.extend(_extract_skills_from_text(extract, limit=8))
+                                wiki_skills = _extract_skills_from_text(extract, limit=8)
+                                if len(wiki_skills) >= 2:
+                                    crawl_sources.append(f"Wikipedia ({page_title})")
+                                    crawled_texts.append(clean_title + ": " + extract[:1200])
+                                    crawled_skills.extend(wiki_skills)
             except Exception:
                 pass
 
-    # 3. Local ML semantic match from trained dataset (only used to supplement if hints+crawl < 6)
-    q_vec = bundle["sim_vectorizer"].transform([clean_title or "software developer"])
+    # 3. Local ML semantic match from trained dataset ONLY when TF-IDF similarity is genuine
+    q_vec = bundle["sim_vectorizer"].transform([clean_title])
     sims = cosine_similarity(q_vec, bundle["role_matrix"]).ravel()
-    top_indices = sims.argsort()[-15:][::-1]
+    max_sim = float(sims.max()) if len(sims) else 0.0
 
-    cat_counter: Counter[str] = Counter()
-    ds_skills_counter: Counter[str] = Counter()
-    for idx in top_indices:
-        rec = bundle["role_records"][int(idx)]
-        weight = max(0.05, float(sims[int(idx)]))
-        cat_counter[rec["category"]] += weight
-        for part in re.split(r"[,;\n•|]+", rec.get("skills", "")):
-            tok = re.sub(r"\s+", " ", part.strip())
-            if 2 <= len(tok) <= 35 and not tok.isdigit():
-                ds_skills_counter[tok] += 1
+    inferred_category = "UNSUPPORTED"
+    dataset_skills: list[str] = []
 
-    inferred_category = cat_counter.most_common(1)[0][0] if cat_counter else "INFORMATION-TECHNOLOGY"
-    dataset_skills = [k for k, _ in ds_skills_counter.most_common(10)]
+    if max_sim >= 0.25:
+        top_indices = sims.argsort()[-15:][::-1]
+        cat_counter: Counter[str] = Counter()
+        ds_skills_counter: Counter[str] = Counter()
+        for idx in top_indices:
+            sim_val = float(sims[int(idx)])
+            if sim_val < 0.15:
+                continue
+            rec = bundle["role_records"][int(idx)]
+            cat_counter[rec["category"]] += sim_val
+            for part in re.split(r"[,;\n•|]+", rec.get("skills", "")):
+                tok = re.sub(r"\s+", " ", part.strip())
+                if 2 <= len(tok) <= 35 and not tok.isdigit():
+                    ds_skills_counter[tok] += 1
 
-    # Prioritize: Exact title skills -> Curated Domain Role Hints -> Clean Crawled Skills -> Dataset Fallback
+        if cat_counter:
+            inferred_category = cat_counter.most_common(1)[0][0]
+            dataset_skills = [k for k, _ in ds_skills_counter.most_common(10)]
+
+    # Prioritize: Exact title skills -> Curated Domain Role Hints -> Clean Crawled Skills -> High-Confidence Dataset Match
     title_skills = _extract_skills_from_text(clean_title, limit=6)
     merged_skills: list[str] = []
     candidate_pool = title_skills + hint_skills + crawled_skills
-    if len(candidate_pool) < 6:
-        candidate_pool = candidate_pool + dataset_skills + bundle["category_skills"].get(inferred_category, [])
+
+    # Only supplement from dataset if we ALREADY have a domain signal OR strong semantic match (>= 0.28)
+    if len(candidate_pool) < 6 and (candidate_pool or max_sim >= 0.28):
+        if inferred_category != "UNSUPPORTED":
+            candidate_pool = candidate_pool + dataset_skills + bundle["category_skills"].get(inferred_category, [])
 
     for candidate_sk in candidate_pool:
         norm = candidate_sk.strip()
@@ -897,6 +953,26 @@ def crawl_job_profile(job_title: str) -> dict:
             merged_skills.append(norm)
         if len(merged_skills) >= 8:
             break
+
+    is_supported = len(merged_skills) >= 2
+    if not is_supported:
+        res = {
+            "job_title": clean_title,
+            "source": "Unsupported / Unrecognized Role",
+            "used_live_crawl": False,
+            "crawled_jobs_count": 0,
+            "inferred_category": "UNSUPPORTED",
+            "is_supported_role": False,
+            "skills": [],
+            "context_text": clean_title,
+        }
+        _CRAWL_CACHE[cache_key] = res
+        return res
+
+    if inferred_category == "UNSUPPORTED" or hint_skills or crawl_sources:
+        role_probe = f"{clean_title} " + " ".join(merged_skills)
+        probe_vec = bundle["clf_vectorizer"].transform([role_probe])
+        inferred_category = str(bundle["classifier"].predict(probe_vec)[0])
 
     source_parts = []
     if hint_skills:
@@ -912,6 +988,7 @@ def crawl_job_profile(job_title: str) -> dict:
         "used_live_crawl": bool(crawl_sources),
         "crawled_jobs_count": crawled_count,
         "inferred_category": inferred_category,
+        "is_supported_role": True,
         "skills": merged_skills,
         "context_text": " ".join(crawled_texts + [clean_title, ", ".join(merged_skills)]),
     }
@@ -985,6 +1062,19 @@ def evaluate_and_enhance_cv(
 
     if is_custom_role or (not job_description.strip() and not job_requirements.strip()):
         crawled = crawl_job_profile(clean_role)
+        if not crawled.get("is_supported_role") or not target_skills:
+            return {
+                "success": True,
+                "is_valid_cv": False,
+                "is_supported_role": False,
+                "reason": (
+                    f"المسمى الوظيفي '{clean_role}' غير مدعوم أو غير واضح "
+                    "(لم يتم التعرف على مهارات مهنية مرتبطة به في مجالات المنصة). "
+                    "يرجى اختيار وظيفة من القائمة أو كتابة مسمى وظيفي واضح مثل: "
+                    "Backend Developer, Data Analyst, Game Developer, Accountant."
+                ),
+                "ats_report": ats_report,
+            }
         crawl_info = {
             "used_live_crawl": crawled["used_live_crawl"],
             "source": crawled["source"],
